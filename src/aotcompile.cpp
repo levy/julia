@@ -178,10 +178,12 @@ typedef struct {
     SmallVector<std::tuple<std::string, int32_t, uint32_t, std::string>, 0> jl_coverage_entries;
     // The parts of a store that the image takes (`jl_set_code_parts`): the
     // ranges of their slots and of their functions in the tables, and their
-    // objects as (member name, bytes) for the archive.
+    // objects as (member name, bytes) for the archive, or as (member name, path)
+    // of a file that the archive takes when it is written.
     size_t part_gvars_begin = 0, part_gvars_end = 0;
     size_t part_fvars_begin = 0, part_fvars_end = 0;
     std::vector<std::pair<std::string, std::string>> part_objects;
+    std::vector<std::pair<std::string, std::string>> part_object_files;
 } jl_native_code_desc_t;
 
 extern "C" JL_DLLEXPORT_CODEGEN
@@ -781,13 +783,20 @@ void *jl_create_native_impl(LLVMOrcThreadSafeModuleRef llvmmod, int trim, int ex
     }
     DenseMap<jl_code_instance_t *, std::string> part_names;
     if (code_parts) {
-        // The table names method instances; the code instances are those that
-        // this image takes.
+        // The table names code instances of this image, or method instances;
+        // a method instance stands for each of its code instances that this
+        // image takes. A method instance can have two code instances here,
+        // with other return types and so other functions.
         DenseMap<jl_method_instance_t *, jl_svec_t *> by_mi;
+        DenseMap<jl_code_instance_t *, jl_svec_t *> by_ci;
         jl_array_t *functions = (jl_array_t *)jl_svecref(code_parts, 0);
         for (size_t k = 0; k < jl_array_nrows(functions); k++) {
             jl_svec_t *entry = (jl_svec_t *)jl_array_ptr_ref(functions, k);
-            by_mi[(jl_method_instance_t *)jl_svecref(entry, 0)] = entry;
+            jl_value_t *key = jl_svecref(entry, 0);
+            if (jl_is_code_instance(key))
+                by_ci[(jl_code_instance_t *)key] = entry;
+            else
+                by_mi[(jl_method_instance_t *)key] = entry;
         }
         jl_array_t *all = (jl_array_t *)codeinfos;
         jl_array_t *kept = jl_alloc_vec_any(0);
@@ -805,9 +814,17 @@ void *jl_create_native_impl(LLVMOrcThreadSafeModuleRef llvmmod, int trim, int ex
             }
             jl_code_instance_t *ci = (jl_code_instance_t *)item;
             jl_value_t *src = jl_array_ptr_ref(all, ++i);
-            auto part = by_mi.find(jl_get_ci_mi(ci));
-            if (part != by_mi.end()) {
-                jl_svec_t *entry = part->second;
+            jl_svec_t *entry = nullptr;
+            auto exact = by_ci.find(ci);
+            if (exact != by_ci.end()) {
+                entry = exact->second;
+            }
+            else {
+                auto part = by_mi.find(jl_get_ci_mi(ci));
+                if (part != by_mi.end())
+                    entry = part->second;
+            }
+            if (entry) {
                 part_names[ci] = jl_string_data(jl_svecref(entry, 3));
                 jl_array_ptr_1d_push(taken, (jl_value_t *)jl_svec(4, (jl_value_t *)ci, jl_svecref(entry, 1),
                                                                  jl_svecref(entry, 2), jl_svecref(entry, 3)));
@@ -1079,6 +1096,19 @@ static void aot_link_output(jl_codegen_output_t &out) JL_CANSAFEPOINT
         if (it == out.ci_funcs.end() && out.part_names) {
             auto part = out.part_names->find(ci);
             if (part != out.part_names->end()) {
+                // A part that calls this function by another name (of another
+                // code instance of its method instance) gets a thunk through
+                // `jl_invoke` with that name: an alias can not name the
+                // function of another object.
+                auto alias = out.part_aliases.find({call_ci, (jl_invoke_api_t)api});
+                if (alias != out.part_aliases.end() && alias->second != part->second) {
+                    Function *f = emit_tojlinvoke(ci, StringRef(), out);
+                    f->setLinkage(GlobalValue::InternalLinkage);
+                    if (api == JL_INVOKE_SPECSIG)
+                        f = emit_specsig_to_fptr1(out, ci, f);
+                    auto GA = GlobalAlias::create(GlobalValue::ExternalLinkage, alias->second, f);
+                    GA->setVisibility(GlobalValue::HiddenVisibility);
+                }
                 target.decl->setName(part->second);
                 target.decl->setLinkage(GlobalValue::ExternalLinkage);
                 target.decl->setVisibility(GlobalValue::DefaultVisibility);
@@ -1257,8 +1287,13 @@ static void jl_emit_native_to_output(jl_native_code_desc_t *data, jl_array_t *co
                 data->jl_value_to_llvm.push_back(jl_array_ptr_ref(slots, i));
                 data->jl_sysimg_gvars.push_back(gv);
             }
-            data->part_objects.emplace_back(prefix + ".o",
-                                            std::string(jl_array_data(bytes, char), jl_array_nrows(bytes)));
+            // An object is its bytes, or the path of its file: the writer then
+            // reads it only when it writes the archive.
+            if (jl_is_string((jl_value_t *)bytes))
+                data->part_object_files.emplace_back(prefix + ".o", jl_string_data((jl_value_t *)bytes));
+            else
+                data->part_objects.emplace_back(prefix + ".o",
+                                                std::string(jl_array_data(bytes, char), jl_array_nrows(bytes)));
         }
         data->part_gvars_end = data->jl_sysimg_gvars.size();
     }
@@ -2625,12 +2660,13 @@ static void jl_dump_native_locked(jl_native_code_desc_t *data, const char *bc_fn
     // The same for the parts of a store: their objects, and the names and the
     // indexes of their functions and slots, for the shard of the parts.
     auto part_objects = std::move(data->part_objects);
+    auto part_object_files = std::move(data->part_object_files);
     std::vector<std::pair<std::string, uint32_t>> part_fvars, part_gvars;
     for (size_t i = data->part_fvars_begin; i < data->part_fvars_end; i++)
         part_fvars.emplace_back(data->jl_sysimg_fvars[i]->getName().str(), i);
     for (size_t i = data->part_gvars_begin; i < data->part_gvars_end; i++)
         part_gvars.emplace_back(data->jl_sysimg_gvars[i]->getName().str(), i);
-    bool has_parts = !part_objects.empty() || !part_fvars.empty();
+    bool has_parts = !part_objects.empty() || !part_object_files.empty() || !part_fvars.empty();
 
     // We don't want to use MCJIT's target machine because
     // it uses the large code model and we may potentially
@@ -3015,6 +3051,17 @@ static void jl_dump_native_locked(jl_native_code_desc_t *data, const char *bc_fn
         } \
         for (size_t i = 0; i < filenames.size(); i++) { \
             archive.push_back(NewArchiveMember(MemoryBufferRef(buffers[i], filenames[i]))); \
+        } \
+        if (StringRef(suffix) == ".o") { \
+            for (auto &part : part_object_files) { \
+                auto member = NewArchiveMember::getFile(part.second, true); \
+                if (!member) { \
+                    handleAllErrors(member.takeError(), reportWriterError); \
+                    continue; \
+                } \
+                member->MemberName = part.first; \
+                archive.push_back(std::move(*member)); \
+            } \
         } \
         handleAllErrors(writeArchive(fname, archive, SymtabWritingMode::NormalSymtab, Kind, true, false), reportWriterError); \
     }
