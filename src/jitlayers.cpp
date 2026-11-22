@@ -490,8 +490,12 @@ jl_install_objects_impl(jl_array_t *objects, jl_array_t *functions, jl_array_t *
             return -1;
         }
     }
+    // The symbols of the parts are hidden (`emit_part_module`): look them up
+    // among all symbols of the JITDylib of the install.
     auto address = [&](const std::string &name) -> void * {
-        auto sym = JIT.findJDSymbol(JD, name, true);
+        auto sym = ::safelookup(JIT.getExecutionSession(),
+                                orc::JITDylibSearchOrder{{&JD, orc::JITDylibLookupFlags::MatchAllSymbols}},
+                                JIT.mangle(name));
         if (!sym) {
             jl_safe_printf("jl_install_objects: %s\n", toString(sym.takeError()).c_str());
             return nullptr;

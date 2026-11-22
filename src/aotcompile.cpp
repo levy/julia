@@ -1479,7 +1479,12 @@ static void injectCRTAlias(Module &M, StringRef name, StringRef alias, FunctionT
     if (!target) {
         target = Function::Create(FT, Function::ExternalLinkage, alias, M);
     }
-    Function *interposer = Function::Create(FT, Function::InternalLinkage, name, M);
+    // One definition for each image: each module of an image, and each object of
+    // a part, has its copy, and the link keeps one.
+    Function *interposer = Function::Create(FT, Function::LinkOnceODRLinkage, name, M);
+    interposer->setVisibility(GlobalValue::HiddenVisibility);
+    if (Triple(M.getTargetTriple()).supportsCOMDAT())
+        interposer->setComdat(M.getOrInsertComdat(name));
     appendToCompilerUsed(M, {interposer});
 
     llvm::IRBuilder<> builder(BasicBlock::Create(M.getContext(), "top", interposer));
@@ -3204,7 +3209,7 @@ static void emit_part_module(jl_array_t *codeinfos, jl_value_t *parts, jl_part_o
             auto gv = cast<GlobalVariable>(data->jl_sysimg_gvars[i]);
             gv->setName(prefix + "#slot#" + Twine(i));
             gv->setLinkage(GlobalValue::ExternalLinkage);
-            gv->setVisibility(named ? GlobalValue::ProtectedVisibility : GlobalValue::DefaultVisibility);
+            gv->setVisibility(named ? GlobalValue::HiddenVisibility : GlobalValue::DefaultVisibility);
             keep.insert(gv);
         }
         // The state of the thread comes from the slots of the runtime, which it
@@ -3230,9 +3235,10 @@ static void emit_part_module(jl_array_t *codeinfos, jl_value_t *parts, jl_part_o
                 if (part != part_names.end())
                     f->setName(f == specptr ? part->second : part->second + ".jfptr");
                 f->setLinkage(GlobalValue::ExternalLinkage);
-                // Protected: the JIT finds the symbol, and a link into an image
-                // binds each call to it directly, with no PLT.
-                f->setVisibility(named ? GlobalValue::ProtectedVisibility : GlobalValue::DefaultVisibility);
+                // Hidden: a link into an image binds each call to it directly,
+                // with no PLT, and the image does not export it; the install
+                // finds it in its JITDylib (`jl_install_objects`).
+                f->setVisibility(named ? GlobalValue::HiddenVisibility : GlobalValue::DefaultVisibility);
                 keep.insert(f);
             }
             funcs.emplace_back(ci, api, invoke ? invoke->getName().str() : "", specptr ? specptr->getName().str() : "");
