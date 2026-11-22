@@ -200,6 +200,17 @@ void jl_get_function_id_impl(void *native_code, jl_code_instance_t *codeinst,
     }
 }
 
+// The table of the parts of a store that a native code takes (`jl_set_code_parts`),
+// or NULL. The writer roots it until it has saved the image: the values of the
+// slots of the parts are only in it until then. So the caller of
+// `jl_set_code_parts` need not keep the table that its function answers.
+extern "C" JL_DLLEXPORT_CODEGEN jl_value_t *
+jl_get_llvm_code_parts_impl(void *native_code)
+{
+    jl_native_code_desc_t *desc = (jl_native_code_desc_t *)native_code;
+    return desc->out ? desc->out->code_parts : NULL;
+}
+
 extern "C" JL_DLLEXPORT_CODEGEN void
 jl_get_llvm_cis_impl(void *native_code, size_t *num_elements, jl_code_instance_t **data)
 {
@@ -664,9 +675,10 @@ static jl_native_code_desc_t *emit_native_code(jl_array_t *codeinfos, jl_array_t
 
 // The parts of a store for the next image that this process writes, which
 // `jl_set_code_parts` sets and `jl_create_native` takes. The caller keeps that
-// very object alive until the image is written: a value of an immutable type
-// gets a new box when it goes to `jl_set_code_parts`, so the caller passes a
-// box that it keeps, such as an element of an array.
+// very object alive until `jl_create_native` takes it: a value of an immutable
+// type gets a new box when it goes to `jl_set_code_parts`, so the caller passes a
+// box that it keeps, such as an element of an array. The table that a function
+// answers needs no keeper (`jl_get_llvm_code_parts`).
 static jl_value_t *jl_code_parts = nullptr;
 
 // Give the next image that this process writes the machine code of functions

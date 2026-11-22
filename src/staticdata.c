@@ -3873,8 +3873,9 @@ JL_DLLEXPORT uint32_t jl_create_system_image(void **_native_data, jl_array_t *wo
     ios_mem(f, 0);
 
     jl_array_t *mod_array = NULL, *extext_methods = NULL, *extext_records = NULL, *new_ext = NULL, *ext_foreign_cis = NULL;
+    jl_value_t *code_parts = NULL;
     int64_t datastartpos = 0;
-    JL_GC_PUSH5(&mod_array, &extext_methods, &extext_records, &new_ext, &ext_foreign_cis);
+    JL_GC_PUSH6(&mod_array, &extext_methods, &extext_records, &new_ext, &ext_foreign_cis, &code_parts);
 
     ext_foreign_cis = jl_alloc_vec_any(0);
 
@@ -3894,6 +3895,10 @@ JL_DLLEXPORT uint32_t jl_create_system_image(void **_native_data, jl_array_t *wo
     }
     if (_native_data != NULL)
         native_functions = *_native_data;
+    // The table of the parts of a store lives until the image is saved, and no
+    // object of the image reaches it (`jl_get_llvm_code_parts`).
+    if (native_functions)
+        code_parts = jl_get_llvm_code_parts(native_functions);
 
     jl_gc_collect(JL_GC_FULL);
     jl_gc_collect(JL_GC_INCREMENTAL);   // sweep finalizers
