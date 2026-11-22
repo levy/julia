@@ -2130,6 +2130,7 @@ void jl_freeze_object_ids(int frozen) JL_NOTSAFEPOINT;
 JL_DLLEXPORT void jl_parts_provider_enter(void) JL_NOTSAFEPOINT;
 JL_DLLEXPORT void jl_parts_provider_leave(void) JL_NOTSAFEPOINT;
 uintptr_t jl_deterministic_object_id(jl_value_t *v) JL_NOTSAFEPOINT;
+uint64_t jl_deterministic_key_id(uint64_t key) JL_NOTSAFEPOINT;
 uint64_t jl_object_id_scope_enter(jl_module_t *m, jl_value_t *stmt) JL_NOTSAFEPOINT;
 void jl_object_id_scope_leave(uint64_t around) JL_NOTSAFEPOINT;
 JL_DLLEXPORT void jl_set_next_task(jl_task_t *task) JL_NOTSAFEPOINT;

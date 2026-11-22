@@ -592,6 +592,14 @@ static uint64_t natural_object_key(jl_value_t *v) JL_NOTSAFEPOINT
             return 0;
         return bitmix(bitmix(0x42, jl_globalref_mod(b->globalref)->hash), jl_globalref_name(b->globalref)->hash);
     }
+    // The instance of a type that the GC keeps for ever (the instance of a
+    // mutable type with no field, the empty memory of a memory type): by its
+    // type. Its id is stored in it when it is made (`jl_gc_permobj`).
+    if (jl_astaggedvalue(v)->header & GC_PERM) {
+        jl_value_t *t = jl_typeof(v);
+        if (jl_is_datatype(t))
+            return bitmix(0x496e7374616e6365, jl_object_id(t));
+    }
     return 0;
 }
 
@@ -611,14 +619,16 @@ uintptr_t jl_deterministic_object_id(jl_value_t *v) JL_NOTSAFEPOINT
     JL_UNLOCK_NOGC(&object_ids_lock);
     if (found != HT_NOTFOUND)
         return (uintptr_t)found;
-    if (object_ids_frozen)
-        return bitmix(0x70726f7669736e6c, (uintptr_t)v);
     // The key of the id: the key of the object by its kind, else the scope. The
     // key of a method instance asks for the id of its method, so it is outside
-    // of the lock.
+    // of the lock. An object with a key of its kind gets its id also while the
+    // ids are frozen: that id counts for no scope.
     uint64_t key = natural_object_key(v);
-    if (key == 0)
+    if (key == 0) {
+        if (object_ids_frozen)
+            return bitmix(0x70726f7669736e6c, (uintptr_t)v);
         key = object_id_scope;
+    }
     JL_LOCK_NOGC(&object_ids_lock);
     void **bp = ptrhash_bp(&jl_object_ids, (void*)v);
     if (*bp == HT_NOTFOUND) {
@@ -676,6 +686,23 @@ uint64_t jl_object_id_scope_enter(jl_module_t *m, jl_value_t *stmt) JL_NOTSAFEPO
 void jl_object_id_scope_leave(uint64_t around) JL_NOTSAFEPOINT
 {
     object_id_scope = around;
+}
+
+// The next id of the key `key`, for an object that is no Julia value of its
+// own: the build id of a module that a process makes when it writes a system
+// image (`jl_new_module`), by the name and the parent of the module.
+uint64_t jl_deterministic_key_id(uint64_t key) JL_NOTSAFEPOINT
+{
+    JL_LOCK_NOGC(&object_ids_lock);
+    if (jl_object_ids.table == NULL) {
+        htable_new(&jl_object_ids, 0);
+        htable_new(&object_id_counts, 0);
+    }
+    void **count = ptrhash_bp(&object_id_counts, (void*)(uintptr_t)(key | 2));
+    uintptr_t n = *count == HT_NOTFOUND ? 0 : (uintptr_t)*count / 2 - 1;
+    *count = (void*)(2 * (n + 2));
+    JL_UNLOCK_NOGC(&object_ids_lock);
+    return bitmix(key, n);
 }
 
 // Freeze the ids of objects with no id yet, or end the freeze
