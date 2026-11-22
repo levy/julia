@@ -1427,6 +1427,14 @@ static uintptr_t add_external_linkage(jl_serializer_state *s, jl_value_t *v, jl_
         offset /= SYS_EXTERNAL_LINK_UNIT;
         assert(n_linkage_blobs() == jl_array_nrows(s->buildid_depmods_idxs));
         size_t depsidx = jl_array_data(s->buildid_depmods_idxs, uint32_t)[i]; // map from build_id_idx -> deps_idx
+        // An image that the file does not require: a module that the provider of
+        // the parts loaded after the list of the requirements was made.
+        if (depsidx == (uint32_t)-1) {
+            jl_printf(JL_STDERR, "the object: ");
+            jl_static_show(JL_STDERR, v);
+            jl_printf(JL_STDERR, "\n");
+            jl_error("the package file names an object of a module that it does not require");
+        }
         assert(depsidx < INT32_MAX);
         if (depsidx < ((uintptr_t)1 << (RELOC_TAG_OFFSET - DEPS_IDX_OFFSET)) && offset < ((uintptr_t)1 << DEPS_IDX_OFFSET))
             // if it fits in a SysimageLinkage type, use that representation
@@ -3825,6 +3833,34 @@ static uint8_t jl_get_toplevel_syntax_version(void) JL_CANSAFEPOINT
     JL_GC_PROMISE_ROOTED(toplevel);
     jl_value_t *syntax_version = jl_get_global_value(toplevel, jl_symbol("_internal_syntax_version"), ct->world_age);
     return jl_unbox_uint8(syntax_version);
+}
+
+// Enter the call of the provider of the parts of an image that this process
+// writes (`jl_create_native`), and leave it. The work of the provider leaves no
+// trace in the image: a method root that its code makes gets no tag of the
+// package that is written, so the writer does not save it with the package; the
+// code that it infers is not new code of the package; and an object that it asks
+// the id of gets no fixed id. So a write that compiles new parts and a write that
+// takes all of its parts from a store write the same image.
+static jl_module_t *provider_toplevel_module = NULL;
+static jl_array_t *provider_newly_inferred = NULL;
+
+JL_DLLEXPORT void jl_parts_provider_enter(void) JL_NOTSAFEPOINT
+{
+    provider_toplevel_module = jl_precompile_toplevel_module;
+    jl_precompile_toplevel_module = NULL;
+    provider_newly_inferred = newly_inferred;
+    newly_inferred = NULL;
+    jl_freeze_object_ids(1);
+}
+
+JL_DLLEXPORT void jl_parts_provider_leave(void) JL_NOTSAFEPOINT
+{
+    jl_freeze_object_ids(0);
+    newly_inferred = provider_newly_inferred;
+    provider_newly_inferred = NULL;
+    jl_precompile_toplevel_module = provider_toplevel_module;
+    provider_toplevel_module = NULL;
 }
 
 static void jl_write_header_for_incremental(ios_t *f, jl_array_t *worklist, jl_array_t *mod_array, jl_array_t **udeps, int64_t *srctextpos) JL_CANSAFEPOINT

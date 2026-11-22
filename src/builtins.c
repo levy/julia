@@ -595,6 +595,11 @@ static uint64_t natural_object_key(jl_value_t *v) JL_NOTSAFEPOINT
     return 0;
 }
 
+// While the provider of the parts of an image runs (`jl_parts_provider_enter`),
+// an object with no id gets a provisional one from its address, which the table
+// does not record: the ids of the image stay those of a write with no provider.
+static int object_ids_frozen = 0;
+
 uintptr_t jl_deterministic_object_id(jl_value_t *v) JL_NOTSAFEPOINT
 {
     JL_LOCK_NOGC(&object_ids_lock);
@@ -606,6 +611,8 @@ uintptr_t jl_deterministic_object_id(jl_value_t *v) JL_NOTSAFEPOINT
     JL_UNLOCK_NOGC(&object_ids_lock);
     if (found != HT_NOTFOUND)
         return (uintptr_t)found;
+    if (object_ids_frozen)
+        return bitmix(0x70726f7669736e6c, (uintptr_t)v);
     // The key of the id: the key of the object by its kind, else the scope. The
     // key of a method instance asks for the id of its method, so it is outside
     // of the lock.
@@ -669,6 +676,13 @@ uint64_t jl_object_id_scope_enter(jl_module_t *m, jl_value_t *stmt) JL_NOTSAFEPO
 void jl_object_id_scope_leave(uint64_t around) JL_NOTSAFEPOINT
 {
     object_id_scope = around;
+}
+
+// Freeze the ids of objects with no id yet, or end the freeze
+// (`jl_parts_provider_enter`).
+void jl_freeze_object_ids(int frozen) JL_NOTSAFEPOINT
+{
+    object_ids_frozen = frozen;
 }
 
 int jl_deterministic_object_ids(void) JL_NOTSAFEPOINT
