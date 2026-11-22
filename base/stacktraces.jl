@@ -176,7 +176,7 @@ Base.@constprop :none function lookup(pointer::Ptr{Cvoid})
             f = frames[i]
             @assert length(f) == 7 "corrupt return from jl_lookup_code_address"
             func = f[1]::Symbol
-            file = f[2]::Symbol
+            file = Base.fixup_package_path(f[2]::Symbol)
             linenum = f[3]::Int
             linfo = f[4]
             from_c = f[5]::Bool

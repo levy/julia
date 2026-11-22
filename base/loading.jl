@@ -1355,6 +1355,25 @@ function init_debuginfo_source_paths()
     ccall(:jl_set_debuginfo_source_paths, Cvoid, (Any,), Core.svec(paths...))
 end
 
+# The file of a frame that the debug info of an image names relative to its package,
+# `@<name>/<uuid>/<path in the package>` (`jl_set_image_source_paths`): the file in the
+# folder of that package in this process. Any other name stays as it is.
+function fixup_package_path(file::Symbol)
+    text = String(file)
+    startswith(text, "./@") && (text = text[3:end])
+    startswith(text, "@") || return file
+    fields = split(text, '/'; limit = 3)
+    length(fields) == 3 || return file
+    uuid = tryparse(UUID, fields[2])
+    uuid === nothing && return file
+    path = @lock require_lock begin
+        origin = get(pkgorigins, PkgId(uuid, String(fields[1][2:end])), nothing)
+        origin === nothing ? nothing : origin.path
+    end
+    path === nothing && return file
+    return Symbol(joinpath(dirname(dirname(path)), fields[3]))
+end
+
 function uninit_debuginfo_source_paths()
     ccall(:jl_set_debuginfo_source_paths, Cvoid, (Any,), Core.svec())
 end
