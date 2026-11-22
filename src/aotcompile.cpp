@@ -3109,12 +3109,22 @@ jl_dump_native_impl(void *native_code, const char *bc_fname, const char *unopt_b
 // Julia object of each slot by its index, for each code instance a
 // `svec(ci, invoke_api, invoke, specptr)` with the names of its symbols, and
 // for each call to another part a `svec(ci, invoke_api, name)`.
-extern "C" JL_DLLEXPORT_CODEGEN
-jl_value_t *jl_emit_object_impl(jl_array_t *codeinfos, jl_value_t *parts)
+// The object of a part on its way: the native code of its codegen, the slots,
+// its functions as (code instance, calling convention, invoke, specptr), and
+// its object file once its module is compiled.
+struct jl_part_object_t {
+    jl_native_code_desc_t *data = nullptr;
+    size_t nslots = 0;
+    std::vector<std::tuple<jl_code_instance_t *, int32_t, std::string, std::string>> funcs;
+    SmallVector<char, 0> obj;
+};
+
+// The codegen of the object of a part (`jl_emit_object`), and the names and the
+// linkage of its module, on the thread of the caller.
+static void emit_part_module(jl_array_t *codeinfos, jl_value_t *parts, jl_part_object_t &part) JL_CANSAFEPOINT
 {
-    jl_array_t *ci_order = NULL, *object = NULL, *slots = NULL, *functions = NULL, *calls = NULL;
-    jl_value_t *result = NULL;
-    JL_GC_PUSH6(&ci_order, &object, &slots, &functions, &calls, &result);
+    jl_array_t *ci_order = NULL;
+    JL_GC_PUSH1(&ci_order);
     std::string prefix = "jl_object";
     DenseMap<jl_code_instance_t *, std::string> part_names;
     bool named = jl_is_svec(parts);
@@ -3127,10 +3137,10 @@ jl_value_t *jl_emit_object_impl(jl_array_t *codeinfos, jl_value_t *parts)
     }
     ci_order = jl_alloc_vec_any(0);
     auto data = emit_native_code(codeinfos, ci_order, NULL, NULL, 0, named ? &part_names : nullptr);
-    size_t nslots = data->jl_sysimg_gvars.size();
+    part.data = data;
+    size_t nslots = part.nslots = data->jl_sysimg_gvars.size();
     assert(nslots == data->jl_value_to_llvm.size() && "a call through the PLT of an image needs external linkage");
-    SmallVector<char, 0> obj;
-    std::vector<std::tuple<jl_code_instance_t *, int32_t, std::string, std::string>> funcs;
+    auto &funcs = part.funcs;
     data->TSM_ref->withModuleDo([&](Module &M) {
         SmallPtrSet<GlobalValue *, 16> keep;
         for (size_t i = 0; i < nslots; i++) {
@@ -3176,31 +3186,56 @@ jl_value_t *jl_emit_object_impl(jl_array_t *codeinfos, jl_value_t *parts)
                     gv.setLinkage(GlobalValue::InternalLinkage);
             }
         }
-        // The target machine of the image writer, with the small code model:
-        // the JIT links the object, and no image data goes with it.
-        Triple TheTriple = data->out->TargetTriple;
-        std::optional<Reloc::Model> RelocModel;
-        if (TheTriple.isOSLinux() || TheTriple.isOSFreeBSD() || TheTriple.isOSOpenBSD())
-            RelocModel = Reloc::PIC_;
-        std::unique_ptr<TargetMachine> TM(
-            jl_ExecutionEngine->getTarget().createTargetMachine(
-                TheTriple,
-                jl_ExecutionEngine->getTargetCPU(),
-                jl_ExecutionEngine->getTargetFeatureString(),
-                jl_ExecutionEngine->getTargetOptions(),
-                RelocModel,
-                CodeModel::Small,
-                CodeGenOptLevelFor(jl_options.opt_level)));
-        fixupTM(*TM);
-        ShardTimers timers;
-        AOTOutputs out = add_output_impl(M, *TM, timers, false, false, true, false);
-        obj = std::move(out.obj);
     });
-    object = jl_alloc_array_1d(jl_array_uint8_type, obj.size());
-    memcpy(jl_array_data(object, char), obj.data(), obj.size());
-    slots = jl_alloc_vec_any(nslots);
-    for (size_t i = 0; i < nslots; i++)
+    JL_GC_POP();
+}
+
+// The target machine of the objects of parts: the one of the image writer, with
+// the small code model: the JIT links an object, and no image data goes with it.
+// One target machine serves many threads, as in the image writer.
+static std::unique_ptr<TargetMachine> part_target_machine(const Triple &TheTriple) JL_NOTSAFEPOINT
+{
+    std::optional<Reloc::Model> RelocModel;
+    if (TheTriple.isOSLinux() || TheTriple.isOSFreeBSD() || TheTriple.isOSOpenBSD())
+        RelocModel = Reloc::PIC_;
+    std::unique_ptr<TargetMachine> TM(
+        jl_ExecutionEngine->getTarget().createTargetMachine(
+            TheTriple,
+            jl_ExecutionEngine->getTargetCPU(),
+            jl_ExecutionEngine->getTargetFeatureString(),
+            jl_ExecutionEngine->getTargetOptions(),
+            RelocModel,
+            CodeModel::Small,
+            CodeGenOptLevelFor(jl_options.opt_level)));
+    fixupTM(*TM);
+    return TM;
+}
+
+// The optimization and the machine code of the module of a part: no Julia
+// object is touched, so it can run on any thread.
+static void compile_part_module(jl_part_object_t &part, TargetMachine &TM) JL_NOTSAFEPOINT
+{
+    part.data->TSM_ref->withModuleDo([&](Module &M) JL_NOTSAFEPOINT {
+        ShardTimers timers;
+        AOTOutputs out = add_output_impl(M, TM, timers, false, false, true, false);
+        part.obj = std::move(out.obj);
+    });
+}
+
+// The answer of the emission of a part as Julia objects: svec(object, slots,
+// functions, calls). It frees the native code of the part.
+static jl_value_t *part_object_result(jl_part_object_t &part) JL_CANSAFEPOINT
+{
+    jl_array_t *object = NULL, *slots = NULL, *functions = NULL, *calls = NULL;
+    jl_value_t *result = NULL;
+    JL_GC_PUSH5(&object, &slots, &functions, &calls, &result);
+    jl_native_code_desc_t *data = part.data;
+    object = jl_alloc_array_1d(jl_array_uint8_type, part.obj.size());
+    memcpy(jl_array_data(object, char), part.obj.data(), part.obj.size());
+    slots = jl_alloc_vec_any(part.nslots);
+    for (size_t i = 0; i < part.nslots; i++)
         jl_array_ptr_set(slots, i, (jl_value_t *)data->jl_value_to_llvm[i]);
+    auto &funcs = part.funcs;
     functions = jl_alloc_vec_any(funcs.size());
     for (size_t k = 0; k < funcs.size(); k++) {
         jl_svec_t *entry = jl_alloc_svec(4);
@@ -3220,9 +3255,65 @@ jl_value_t *jl_emit_object_impl(jl_array_t *codeinfos, jl_value_t *parts)
         jl_svecset(entry, 2, jl_cstr_to_string(std::get<2>(part_calls[k]).c_str()));
     }
     delete data;
+    part.data = nullptr;
     result = (jl_value_t *)jl_svec(4, object, slots, functions, calls);
     JL_GC_POP();
     return result;
+}
+
+extern "C" JL_DLLEXPORT_CODEGEN
+jl_value_t *jl_emit_object_impl(jl_array_t *codeinfos, jl_value_t *parts)
+{
+    jl_part_object_t part;
+    emit_part_module(codeinfos, parts, part);
+    auto TM = part_target_machine(part.data->out->TargetTriple);
+    compile_part_module(part, *TM);
+    return part_object_result(part);
+}
+
+// The objects of many parts: `items` holds an svec(codeinfos, parts) for each, as
+// `jl_emit_object` takes them, and the answer holds the answer of each. The
+// codegen runs on the thread of the caller; the optimization and the machine code
+// of the modules run on `threads` threads (all the processors of the machine for
+// 0 or less), with one target machine.
+extern "C" JL_DLLEXPORT_CODEGEN
+jl_value_t *jl_emit_objects_impl(jl_array_t *items, int32_t threads)
+{
+    size_t n = jl_array_nrows(items);
+    jl_array_t *results = NULL;
+    JL_GC_PUSH2(&results, &items);
+    std::vector<jl_part_object_t> parts(n);
+    for (size_t k = 0; k < n; k++) {
+        jl_svec_t *item = (jl_svec_t *)jl_array_ptr_ref(items, k);
+        emit_part_module((jl_array_t *)jl_svecref(item, 0), jl_svecref(item, 1), parts[k]);
+    }
+    if (n > 0) {
+        unsigned workers = threads > 0 ? (unsigned)threads : std::max(1u, std::thread::hardware_concurrency());
+        workers = std::min<unsigned>(workers, n);
+        auto TM = part_target_machine(parts[0].data->out->TargetTriple);
+        jl_task_t *ct = jl_current_task;
+        int8_t gc_state = jl_gc_safe_enter(ct->ptls);
+        std::atomic<size_t> next{0};
+        std::vector<uv_thread_t> worker_threads(workers);
+        for (unsigned t = 0; t < workers; t++) {
+            schedule_uv_thread(&worker_threads[t], [&]() {
+                while (true) {
+                    size_t k = next.fetch_add(1, std::memory_order_relaxed);
+                    if (k >= n)
+                        break;
+                    compile_part_module(parts[k], *TM);
+                }
+            });
+        }
+        for (unsigned t = 0; t < workers; t++)
+            uv_thread_join(&worker_threads[t]);
+        jl_gc_safe_leave(ct->ptls, gc_state);
+    }
+    results = jl_alloc_vec_any(n);
+    for (size_t k = 0; k < n; k++)
+        jl_array_ptr_set(results, k, part_object_result(parts[k]));
+    JL_GC_POP();
+    return (jl_value_t *)results;
 }
 
 
