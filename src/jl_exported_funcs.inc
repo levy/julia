@@ -538,6 +538,7 @@
     YY(jl_get_llvm_gv_inits) \
     YY(jl_get_llvm_external_fns) \
     YY(jl_get_llvm_cis) \
+    YY(jl_get_llvm_code_parts) \
     YY(jl_get_llvm_mi_cache_order) \
     YY(jl_dump_function_asm) \
     YY(jl_LLVMCreateDisasm) \
