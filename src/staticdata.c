@@ -399,6 +399,13 @@ static int queueing_done;
 // internal arrays whose memory is written only up to the array length (memory => array)
 static htable_t memory_trims;
 
+// The log of the objects of an image (`--trace-image-objects=<file>`): for each
+// object that the writer saves, the object whose walk queued it first. The walk
+// of `log_parent` runs now.
+static int log_objects;
+static htable_t log_referrers;
+static jl_value_t *log_parent;
+
 // queued objects whose identity does not matter, keyed by content (idset uses egal),
 // so only one object per distinct content is serialized
 static jl_genericmemory_t *content_dedup_list;
@@ -832,7 +839,19 @@ static int codeinst_may_be_runnable(jl_code_instance_t *ci, int incremental) {
 // you want to handle uniquing of `Dict{String,Float64}` before you tackle `Vector{Dict{String,Float64}}`.
 // Uniquing is done in `serialization_order`, so the very first mention of such an object must
 // be the "source" rather than merely a cross-reference.
+static void jl_insert_into_serialization_queue_(jl_serializer_state *s, jl_value_t *v, int recursive, int immediate) JL_CANSAFEPOINT JL_GC_DISABLED;
+
+// The walk of the fields of `v`. For the log of the objects, `v` is the
+// referrer of each object that this walk queues first.
 static void jl_insert_into_serialization_queue(jl_serializer_state *s, jl_value_t *v, int recursive, int immediate) JL_CANSAFEPOINT JL_GC_DISABLED
+{
+    jl_value_t *around = log_parent;
+    log_parent = v;
+    jl_insert_into_serialization_queue_(s, v, recursive, immediate);
+    log_parent = around;
+}
+
+static void jl_insert_into_serialization_queue_(jl_serializer_state *s, jl_value_t *v, int recursive, int immediate) JL_CANSAFEPOINT JL_GC_DISABLED
 {
     jl_datatype_t *t = (jl_datatype_t*)jl_typeof(v);
     jl_queue_for_serialization_(s, (jl_value_t*)t, 1, immediate);
@@ -1327,8 +1346,11 @@ static void jl_queue_for_serialization_(jl_serializer_state *s, jl_value_t *v, i
 
     void **bp = ptrhash_bp(&serialization_order, v);
     assert(!immediate || *bp != (void*)(uintptr_t)-2);
-    if (*bp == HT_NOTFOUND)
+    if (*bp == HT_NOTFOUND) {
         *bp = (void*)(uintptr_t)-1; // now enqueued
+        if (log_objects && log_parent)
+            ptrhash_put(&log_referrers, v, log_parent);
+    }
     else if (!s->incremental || !immediate || !recursive || *bp != (void*)(uintptr_t)-1)
         return;
 
@@ -1695,6 +1717,104 @@ jl_value_t *jl_find_ptr = NULL;
 // The main function for serializing all the items queued in `serialization_order`
 // (They are also stored in `serialization_queue` which is order-preserving, unlike the hash table used
 //  for `serialization_order`).
+// Write the text of `text` to the log of the objects: one line, with no tab,
+// and at most `max` bytes.
+static void log_put_text(ios_t *out, ios_t *text, size_t max) JL_NOTSAFEPOINT
+{
+    size_t n = (size_t)text->size < max ? (size_t)text->size : max;
+    for (size_t i = 0; i < n; i++) {
+        char c = text->buf[i];
+        ios_putc(c == '\n' || c == '\t' || c == '\r' ? ' ' : c, out);
+    }
+    if ((size_t)text->size > max)
+        ios_puts("...", out);
+}
+
+// A name of `v` for the log of the objects, which holds no address: the text
+// of a type, a method, a method instance or a module, the method instance of a
+// code instance, the module and the name of a type name or of a binding, the
+// signature of an entry of a method table or of a dispatch cache, the start of
+// a string, the length of a vector or of a memory. Another object has no name:
+// its type and its referrer tell what it is.
+static void log_object_name(ios_t *out, jl_value_t *v) JL_CANSAFEPOINT JL_GC_DISABLED
+{
+    ios_t name;
+    ios_mem(&name, 0);
+    JL_STREAM *str = (JL_STREAM*)&name;
+    if (jl_is_type(v) || jl_is_typevar(v) || jl_is_vararg(v) || jl_is_method(v) ||
+        jl_is_method_instance(v) || jl_is_module(v) || jl_is_globalref(v)) {
+        jl_static_show(str, v);
+    }
+    else if (jl_is_code_instance(v)) {
+        jl_printf(str, "code of ");
+        jl_static_show(str, (jl_value_t*)jl_get_ci_mi((jl_code_instance_t*)v));
+    }
+    else if (jl_is_typename(v)) {
+        jl_typename_t *tn = (jl_typename_t*)v;
+        jl_static_show(str, (jl_value_t*)tn->module);
+        jl_printf(str, ".%s", jl_symbol_name(tn->name));
+    }
+    else if (jl_is_binding(v)) {
+        jl_binding_t *b = (jl_binding_t*)v;
+        if (b->globalref)
+            jl_static_show(str, (jl_value_t*)b->globalref);
+    }
+    else if (jl_typetagis(v, jl_typemap_entry_type)) {
+        jl_static_show(str, (jl_value_t*)((jl_typemap_entry_t*)v)->sig);
+    }
+    else if (jl_is_string(v)) {
+        size_t n = jl_string_len(v) < 80 ? jl_string_len(v) : 80;
+        ios_write(&name, jl_string_data(v), n);
+    }
+    else if (jl_is_svec(v)) {
+        jl_printf(str, "length %zu", jl_svec_len(v));
+    }
+    else if (jl_is_genericmemory(v)) {
+        jl_printf(str, "length %zu", ((jl_genericmemory_t*)v)->length);
+    }
+    log_put_text(out, &name, 240);
+    ios_close(&name);
+}
+
+// The log of the objects of the image (`--trace-image-objects=<file>`), after
+// the write of the objects: a line for each object, in the order of the write,
+// with five fields between tabs: its index; `h` for the heap or `c` for the
+// constant data, and its offset there; its type; the index of its referrer, the
+// object whose walk queued it first, or `-` for a root of the write; its name
+// (`log_object_name`). Two writes of the same image give the same log, so a
+// text comparison of two logs shows each object that only one write saved,
+// with the chain of the referrers that made the writer save it, and the offset
+// of a byte that differs names its object.
+static void jl_write_object_log(jl_serializer_state *s) JL_CANSAFEPOINT JL_GC_DISABLED
+{
+    ios_t out;
+    if (ios_file(&out, jl_options.trace_image_objects, 0, 1, 1, 1) == NULL) {
+        jl_printf(JL_STDERR, "WARNING: can not write the log of the objects of the image to %s\n",
+                  jl_options.trace_image_objects);
+        return;
+    }
+    size_t l = serialization_queue.len;
+    for (size_t item = 0; item < l; item++) {
+        jl_value_t *v = (jl_value_t*)serialization_queue.items[item];
+        uintptr_t place = (uintptr_t)layout_table.items[item];
+        ios_printf(&out, "%zu\t%c 0x%zx\t", item, (place & 1) ? 'c' : 'h', (size_t)(place & ~(uintptr_t)1));
+        ios_t type;
+        ios_mem(&type, 0);
+        jl_static_show((JL_STREAM*)&type, jl_typeof(v));
+        log_put_text(&out, &type, 120);
+        ios_close(&type);
+        void *parent = ptrhash_get(&log_referrers, v);
+        void *order = parent == HT_NOTFOUND ? HT_NOTFOUND : ptrhash_get(&serialization_order, parent);
+        if (order == HT_NOTFOUND || order == (void*)(uintptr_t)-1 || order == (void*)(uintptr_t)-2)
+            ios_puts("\t-\t", &out);
+        else
+            ios_printf(&out, "\t%zu\t", (size_t)from_seroder_entry(order));
+        log_object_name(&out, v);
+        ios_putc('\n', &out);
+    }
+    ios_close(&out);
+}
+
 static void jl_write_values(jl_serializer_state *s) JL_CANSAFEPOINT JL_GC_DISABLED
 {
     size_t l = serialization_queue.len;
@@ -2765,6 +2885,12 @@ static int has_references(jl_value_t *v) JL_NOTSAFEPOINT
 
 static void record_object_change(jl_value_t *v, jl_value_t *replacement) JL_NOTSAFEPOINT
 {
+    // For the log of the objects, the replacement has the referrer of `v`.
+    if (log_objects) {
+        void *referrer = ptrhash_get(&log_referrers, v);
+        if (referrer != HT_NOTFOUND && ptrhash_get(&log_referrers, replacement) == HT_NOTFOUND)
+            ptrhash_put(&log_referrers, replacement, referrer);
+    }
     void *idx = ptrhash_get(&serialization_order, v);
     // to avoid enqueuing child objects that will become unreachable after object replacement,
     // this function has phase restrictions:
@@ -3359,6 +3485,10 @@ static void jl_save_system_image_to_stream(ios_t *f, jl_array_t *mod_array,
 #endif
     queueing_done = 0;
     htable_new(&memory_trims, 0);
+    log_objects = jl_options.trace_image_objects != NULL;
+    log_parent = NULL;
+    if (log_objects)
+        htable_new(&log_referrers, 0);
     // the replacements recorded below are only reachable from these tables
     int en = jl_gc_enable(0);
     if (worklist)
@@ -3651,6 +3781,8 @@ static void jl_save_system_image_to_stream(ios_t *f, jl_array_t *mod_array,
     { // step 2: build all the sysimg sections
         write_padding(&sysimg, sizeof(uintptr_t));
         jl_write_values(&s);
+        if (log_objects)
+            jl_write_object_log(&s);
         external_fns_begin = write_gvars(&s, &gvars, &external_fns);
     }
 
@@ -3780,6 +3912,8 @@ static void jl_save_system_image_to_stream(ios_t *f, jl_array_t *mod_array,
     htable_free(&queued_without_refs);
 #endif
     htable_free(&memory_trims);
+    if (log_objects)
+        htable_free(&log_referrers);
     htable_free(&serialization_order);
     content_dedup_list = NULL;
     content_dedup_keyset = NULL;

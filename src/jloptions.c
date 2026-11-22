@@ -168,6 +168,7 @@ JL_DLLEXPORT void jl_init_options(void) JL_NOTSAFEPOINT
                         0, // target_sanitize_thread
                         0, // target_sanitize_address
                         0, // deterministic_object_ids
+                        NULL, // trace_image_objects
                         NULL, // coverage_exclude
     };
     jl_options_initialized = 1;
@@ -387,6 +388,10 @@ static const char opts_hidden[] =
     "                                               mutable object an object id from the top-level\n"
     "                                               statement that first asks for it, not from its\n"
     "                                               address, so that two builds give the same ids.\n"
+    " --trace-image-objects=<file>                  In a process that writes an image, write a line\n"
+    "                                               to <file> for each object that the image saves:\n"
+    "                                               its place, its type, a name with no address,\n"
+    "                                               and the object that made the writer save it.\n"
     " --target-sanitize=memory                      Instrument generated code for MemorySanitizer.\n"
     " --target-sanitize=thread                      Instrument generated code for ThreadSanitizer.\n"
     " --target-sanitize=address                     Instrument generated code for AddressSanitizer.\n"
@@ -458,6 +463,7 @@ JL_DLLEXPORT void jl_parse_opts(int *argcp, char ***argvp)
            opt_compress_sysimage,
            opt_target_sanitize,
            opt_deterministic_object_ids,
+           opt_trace_image_objects,
     };
     static const char* const shortopts = "+vhqH:e:E:L:J:C:it:p:O:g:m:P:";
     static const struct option longopts[] = {
@@ -534,6 +540,7 @@ JL_DLLEXPORT void jl_parse_opts(int *argcp, char ***argvp)
         { "trace-eval",       optional_argument, 0, opt_trace_eval },
         { "target-sanitize", required_argument, 0, opt_target_sanitize },
         { "deterministic-object-ids", required_argument, 0, opt_deterministic_object_ids },
+        { "trace-image-objects", required_argument, 0, opt_trace_image_objects },
         { 0, 0, 0, 0 }
     };
 
@@ -1182,6 +1189,11 @@ restart_switch:
                 jl_options.deterministic_object_ids = 0;
             else
                 jl_errorf("julia: invalid argument to --deterministic-object-ids={yes|no} (%s)", optarg);
+            break;
+        case opt_trace_image_objects:
+            jl_options.trace_image_objects = strdup(optarg);
+            if (!jl_options.trace_image_objects)
+                jl_errorf("fatal error: failed to allocate memory: %s", strerror(errno));
             break;
         default:
             jl_errorf("julia: unhandled option -- %c\n"
