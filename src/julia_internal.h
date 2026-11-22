@@ -1543,6 +1543,9 @@ FORCE_INLINE int jl_type_walk_node(jl_value_t *t, int pos, jl_typeenv_t *binders
     }
 }
 
+// compute each memoized fact of a UnionAll (the writer of an image, subtype.c)
+void jl_unionall_compute_flags(jl_unionall_t *u) JL_NOTSAFEPOINT;
+
 // allocate a UnionAll node (no normalization or validation: see `jl_type_unionall`)
 JL_DLLEXPORT jl_value_t *jl_new_unionall(jl_tvar_t *var, jl_value_t *body) JL_CANSAFEPOINT;
 

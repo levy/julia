@@ -5461,6 +5461,16 @@ static int unionall_always_cov(jl_unionall_t *u, jl_param_pos_t param) JL_NOTSAF
                                 never_occurs_in_inside_ub(u->body, u->var));
 }
 
+// Compute each memoized fact of the UnionAll `u`. The writer of an image saves
+// the facts with `u`, so that they depend only on its structure, and not on the
+// questions that the process asked before.
+void jl_unionall_compute_flags(jl_unionall_t *u) JL_NOTSAFEPOINT
+{
+    (void)jl_has_free_typevars((jl_value_t*)u);
+    (void)unionall_body_occurs_inv(u);
+    (void)unionall_always_cov(u, PARAM_COVARIANT);
+}
+
 static jl_value_t *intersect_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8_t R, jl_param_pos_t param) JL_CANSAFEPOINT
 {
     jl_value_t *res = NULL;
