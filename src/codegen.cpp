@@ -264,6 +264,36 @@ void jl_set_debuginfo_source_paths_impl(jl_value_t *map)
                                      jl_string_data(jl_svecref(map, i + 1)));
 }
 
+// Prefix rewrites (from, to) for the debug info of code for an image, which the writer
+// of an image registers: a source file in the folder `from` of a package gets the name
+// `to` followed by its path in that folder, a name that does not depend on where the
+// package lies (`@<name>/<uuid>/`, which `Base.fixup_package_path` maps back to the
+// folder of the package). With no rewrite, an image keeps the recorded paths.
+static SmallVector<std::pair<std::string, std::string>, 0> image_source_path_map;
+
+extern "C" JL_DLLEXPORT_CODEGEN
+void jl_set_image_source_paths_impl(jl_value_t *map)
+{
+    std::lock_guard<std::mutex> guard(source_path_lock);
+    image_source_path_map.clear();
+    size_t n = jl_svec_len(map);
+    for (size_t i = 0; i + 1 < n; i += 2)
+        image_source_path_map.emplace_back(jl_string_data(jl_svecref(map, i)),
+                                           jl_string_data(jl_svecref(map, i + 1)));
+}
+
+// The name of `file` in the debug info of an image by the first matching rewrite of
+// `jl_set_image_source_paths`, or an empty string.
+static std::string image_source_name(StringRef file) JL_NOTSAFEPOINT
+{
+    std::lock_guard<std::mutex> guard(source_path_lock);
+    for (auto &[from, to] : image_source_path_map) {
+        if (file.starts_with(from))
+            return to + file.substr(from.size()).str();
+    }
+    return std::string();
+}
+
 // Return (directory, name) for the debug info using the first matching rewrite, without
 // file system access. Prefix and name must both be absolute or both relative. The name
 // keeps the part after a relative prefix, or the whole absolute path, since that is what
@@ -9164,7 +9194,8 @@ static jl_datatype_t *compute_va_type(jl_value_t *sig, size_t nreq) JL_CANSAFEPO
 }
 
 // Code that is JIT-compiled can refer to the installed sources by absolute path.
-// Images keep the recorded paths, as they may be relocated or used on another machine.
+// Images keep the recorded paths, as they may be relocated or used on another machine,
+// unless a rewrite of `jl_set_image_source_paths` names the file relative to its package.
 // Only Base and Core record paths relative to `base`; a relative name in user code
 // (e.g. from `include_string`) must not be resolved to an unrelated Base file.
 static DIFile *get_difile(jl_codectx_t &ctx, DIBuilder &dbuilder, StringRef file, bool is_user_code)
@@ -9173,6 +9204,11 @@ static DIFile *get_difile(jl_codectx_t &ctx, DIBuilder &dbuilder, StringRef file
         auto [dir, name] = resolve_source_path(file);
         if (!dir.empty())
             return dbuilder.createFile(name, dir);
+    }
+    if (ctx.emission_context.imaging_mode) {
+        std::string name = image_source_name(file);
+        if (!name.empty())
+            return dbuilder.createFile(name, ".");
     }
     return dbuilder.createFile(file, ".");
 }
