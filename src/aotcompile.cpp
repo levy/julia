@@ -663,8 +663,10 @@ static jl_native_code_desc_t *emit_native_code(jl_array_t *codeinfos, jl_array_t
                                           jl_value_t *code_parts = nullptr) JL_CANSAFEPOINT;
 
 // The parts of a store for the next image that this process writes, which
-// `jl_set_code_parts` sets and `jl_create_native` takes. The caller keeps the
-// table alive until the image is written.
+// `jl_set_code_parts` sets and `jl_create_native` takes. The caller keeps that
+// very object alive until the image is written: a value of an immutable type
+// gets a new box when it goes to `jl_set_code_parts`, so the caller passes a
+// box that it keeps, such as an element of an array.
 static jl_value_t *jl_code_parts = nullptr;
 
 // Give the next image that this process writes the machine code of functions
@@ -683,8 +685,10 @@ static jl_value_t *jl_code_parts = nullptr;
 // `parts` can also be a function of the list of code that the image takes (as
 // the bridge of the compiler answers it), which `jl_create_native` calls in
 // the latest world and which answers such a table or `nothing`; it can then
-// check each part against the code instance that the image takes.
-// `nothing` clears the table.
+// check each part against the code instance that the image takes. It can also
+// be `(package id, function name, arguments)`: the writer then loads the package
+// when it calls `function(arguments, list)`, after the package that it writes
+// is done. `nothing` clears the table.
 extern "C" JL_DLLEXPORT_CODEGEN
 void jl_set_code_parts_impl(jl_value_t *parts)
 {
@@ -752,7 +756,30 @@ void *jl_create_native_impl(LLVMOrcThreadSafeModuleRef llvmmod, int trim, int ex
     if (code_parts && !jl_is_svec(code_parts)) {
         size_t world_before = ct->world_age;
         ct->world_age = jl_atomic_load_acquire(&jl_world_counter);
-        jl_value_t *table = jl_call1(code_parts, codeinfos);
+        // The provider leaves no trace in the image.
+        jl_parts_provider_enter();
+        jl_value_t *table = NULL;
+        if (jl_is_tuple(code_parts) && jl_nfields(code_parts) == 3) {
+            // A provider by name: `(package id, function name, arguments)`. The
+            // writer loads the package only now, when the package that it writes
+            // is done: so the package file requires no module of the provider,
+            // and the code of the package took nothing from its images.
+            jl_value_t *f = NULL;
+            JL_GC_PUSH1(&f);
+            jl_value_t *require = jl_get_global(jl_base_module, jl_symbol("require"));
+            jl_value_t *mod = jl_call1(require, jl_get_nth_field(code_parts, 0));
+            ct->world_age = jl_atomic_load_acquire(&jl_world_counter);
+            jl_value_t *name = jl_get_nth_field(code_parts, 1);
+            if (mod && jl_is_module(mod) && jl_is_symbol(name))
+                f = jl_get_global((jl_module_t *)mod, (jl_sym_t *)name);
+            if (f)
+                table = jl_call2(f, jl_get_nth_field(code_parts, 2), codeinfos);
+            JL_GC_POP();
+        }
+        else {
+            table = jl_call1(code_parts, codeinfos);
+        }
+        jl_parts_provider_leave();
         ct->world_age = world_before;
         if (table == NULL) {
             jl_safe_printf("jl_create_native: the function of the parts failed: ");

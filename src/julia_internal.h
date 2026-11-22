@@ -2314,6 +2314,9 @@ JL_DLLEXPORT uintptr_t jl_object_id_(uintptr_t tv, jl_value_t *v) JL_NOTSAFEPOIN
 // Deterministic object ids (`--deterministic-object-ids=yes`, builtins.c)
 extern htable_t jl_object_ids;
 int jl_deterministic_object_ids(void) JL_NOTSAFEPOINT;
+void jl_freeze_object_ids(int frozen) JL_NOTSAFEPOINT;
+JL_DLLEXPORT void jl_parts_provider_enter(void) JL_NOTSAFEPOINT;
+JL_DLLEXPORT void jl_parts_provider_leave(void) JL_NOTSAFEPOINT;
 uintptr_t jl_deterministic_object_id(jl_value_t *v) JL_NOTSAFEPOINT;
 uint64_t jl_object_id_scope_enter(jl_module_t *m, jl_value_t *stmt) JL_NOTSAFEPOINT;
 void jl_object_id_scope_leave(uint64_t around) JL_NOTSAFEPOINT;
