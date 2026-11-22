@@ -607,6 +607,12 @@ static jl_module_t *jl_new_module__(jl_sym_t *name, jl_module_t *parent) JL_CANS
     unsigned int count = jl_atomic_fetch_add_relaxed(&mcounter, 1);
     // TODO: this is used for ir decompression and is liable to hash collisions so use more of the bits
     m->build_id.lo = bitmix(jl_hrtime() + count, jl_rand());
+    // A process that writes a system image with deterministic object ids gives a
+    // module an id from its name and its parent, so that two writes of the image
+    // agree. The module of a package keeps the id of the clock: the loader knows
+    // by it that the package changed.
+    if (jl_deterministic_object_ids() && !jl_options.incremental)
+        m->build_id.lo = jl_deterministic_key_id(bitmix(0x4d6f64756c65, bitmix(name->hash, parent ? parent->hash : 0)));
     if (!m->build_id.lo)
         m->build_id.lo++; // build id 0 is invalid
     m->build_id.hi = ~(uint64_t)0;
