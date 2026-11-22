@@ -79,6 +79,7 @@ typedef struct {
     int8_t target_sanitize_thread;
     int8_t target_sanitize_address;
     int8_t deterministic_object_ids;
+    const char *trace_image_objects;
 } jl_options_t;
 
 #endif

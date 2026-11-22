@@ -75,6 +75,7 @@ struct JLOptions
     target_sanitize_thread::Int8
     target_sanitize_address::Int8
     deterministic_object_ids::Int8
+    trace_image_objects::Ptr{UInt8}
 end
 
 # This runs early in the sysimage when `!=` is not defined yet
