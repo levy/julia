@@ -100,3 +100,28 @@ end
         @test readchomp(`$(Base.julia_cmd()) --startup-file=no $file install $dir`) == "2 1 2 80 0"
     end
 end
+
+# The object of a part must not depend on what the process emitted before it:
+# codegen names the adapters of a `@cfunction` with a counter of the process, and
+# a part keeps them as definitions of its own.
+const compile_apart_names_script = """
+const C = Base.Compiler
+callback(x::Cint)::Cint = x + Cint(1)
+with_callback(x::Cint) = ccall(@cfunction(callback, Cint, (Cint,)), Cint, (Cint,), x)
+mi = Base.method_instance(Tuple{typeof(with_callback), Cint})
+codeinfos = C.typeinf_ext_toplevel(Any[mi], UInt[Base.get_world_counter()], C.TRIM_NO, false)[1]
+pairs = [codeinfos[i:i+1] for i in 1:2:length(codeinfos) if codeinfos[i] isa Core.CodeInstance]
+cis = Any[p[1] for p in pairs]
+names = Any["part_\$k" for k in eachindex(pairs)]
+k = findfirst(p -> C.get_ci_mi(p[1]) === mi, pairs)
+emit() = Vector{UInt8}(ccall(:jl_emit_object, Any, (Any, Any), Any[pairs[k]...], Core.svec("part_\$k", cis, names))[1])
+print(emit() == emit())
+"""
+
+@testset "compile apart from load: the same part two times" begin
+    mktempdir() do dir
+        file = joinpath(dir, "script.jl")
+        write(file, compile_apart_names_script)
+        @test readchomp(`$(Base.julia_cmd()) --startup-file=no $file`) == "true"
+    end
+end
