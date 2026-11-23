@@ -824,6 +824,10 @@ void *jl_create_native_impl(LLVMOrcThreadSafeModuleRef llvmmod, int trim, int ex
         jl_array_t *taken = jl_alloc_vec_any(0);
         fargs[2] = (jl_value_t *)taken;
         DenseMap<jl_method_instance_t *, jl_code_instance_t *> compiled;
+        // The list can name a code instance more than once: the table of the
+        // image takes it once, so that each function has one index, the one of
+        // its code instance.
+        DenseSet<jl_code_instance_t *> taken_cis;
         // Each item is a code instance followed by its source, or one
         // `svec(rettype, sig)` of a C-callable alias.
         for (size_t i = 0; i < jl_array_nrows(all); i++) {
@@ -845,6 +849,8 @@ void *jl_create_native_impl(LLVMOrcThreadSafeModuleRef llvmmod, int trim, int ex
                     entry = part->second;
             }
             if (entry) {
+                if (!taken_cis.insert(ci).second)
+                    continue;
                 part_names[ci] = jl_string_data(jl_svecref(entry, 3));
                 jl_array_ptr_1d_push(taken, (jl_value_t *)jl_svec(4, (jl_value_t *)ci, jl_svecref(entry, 1),
                                                                  jl_svecref(entry, 2), jl_svecref(entry, 3)));
