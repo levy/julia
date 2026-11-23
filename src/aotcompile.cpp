@@ -3264,9 +3264,18 @@ static void emit_part_module(jl_array_t *codeinfos, jl_value_t *parts, jl_part_o
             funcs.emplace_back(ci, api, invoke ? invoke->getName().str() : "", specptr ? specptr->getName().str() : "");
         }
         if (named) {
+            // A definition that the part keeps for itself is local to the
+            // object, and its name is its place in the module. Codegen names a
+            // helper (the adapters of a `@cfunction`) with a counter of the
+            // process, and the object of a part must not depend on what the
+            // process emitted before it.
+            size_t local = 0;
             for (auto &gv : M.global_values()) {
-                if (!gv.isDeclaration() && !keep.contains(&gv) && !gv.hasLocalLinkage())
+                if (gv.isDeclaration() || keep.contains(&gv) || gv.getName().starts_with("llvm."))
+                    continue;
+                if (!gv.hasLocalLinkage())
                     gv.setLinkage(GlobalValue::InternalLinkage);
+                gv.setName("jl_local#" + Twine(local++));
             }
         }
     });
