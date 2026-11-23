@@ -3187,24 +3187,38 @@ struct jl_part_object_t {
     SmallVector<char, 0> obj;
 };
 
+// The names of the code instances of the parts of one call of `jl_emit_objects`:
+// the items of a call have the same arrays of code instances and names, so the
+// map of the names is made once for the call, not once for each part.
+struct jl_part_names_t {
+    jl_array_t *cis = nullptr;
+    jl_array_t *names = nullptr;
+    DenseMap<jl_code_instance_t *, std::string> map;
+};
+
 // The codegen of the object of a part (`jl_emit_object`), and the names and the
 // linkage of its module, on the thread of the caller.
-static void emit_part_module(jl_array_t *codeinfos, jl_value_t *parts, jl_part_object_t &part) JL_CANSAFEPOINT
+static void emit_part_module(jl_array_t *codeinfos, jl_value_t *parts, jl_part_object_t &part,
+                             jl_part_names_t &shared) JL_CANSAFEPOINT
 {
     jl_array_t *ci_order = NULL;
     JL_GC_PUSH1(&ci_order);
     std::string prefix = "jl_object";
-    DenseMap<jl_code_instance_t *, std::string> part_names;
     bool named = jl_is_svec(parts);
     if (named) {
         prefix = jl_string_data(jl_svecref(parts, 0));
         jl_array_t *cis = (jl_array_t *)jl_svecref(parts, 1);
         jl_array_t *names = (jl_array_t *)jl_svecref(parts, 2);
-        for (size_t i = 0; i < jl_array_nrows(cis); i++)
-            part_names[(jl_code_instance_t *)jl_array_ptr_ref(cis, i)] = jl_string_data(jl_array_ptr_ref(names, i));
+        if (shared.cis != cis || shared.names != names) {
+            shared.map.clear();
+            for (size_t i = 0; i < jl_array_nrows(cis); i++)
+                shared.map[(jl_code_instance_t *)jl_array_ptr_ref(cis, i)] = jl_string_data(jl_array_ptr_ref(names, i));
+            shared.cis = cis;
+            shared.names = names;
+        }
     }
     ci_order = jl_alloc_vec_any(0);
-    auto data = emit_native_code(codeinfos, ci_order, NULL, NULL, 0, named ? &part_names : nullptr);
+    auto data = emit_native_code(codeinfos, ci_order, NULL, NULL, 0, named ? &shared.map : nullptr);
     part.data = data;
     size_t nslots = part.nslots = data->jl_sysimg_gvars.size();
     assert(nslots == data->jl_value_to_llvm.size() && "a call through the PLT of an image needs external linkage");
@@ -3234,11 +3248,11 @@ static void emit_part_module(jl_array_t *codeinfos, jl_value_t *parts, jl_part_o
             int32_t api = invoke_id > 0 ? JL_INVOKE_SPECSIG : -invoke_id;
             Function *invoke = invoke_id > 0 ? cast<Function>(data->jl_sysimg_fvars[invoke_id - 1]) : nullptr;
             Function *specptr = specptr_id > 0 ? cast<Function>(data->jl_sysimg_fvars[specptr_id - 1]) : nullptr;
-            auto part = part_names.find(ci);
+            auto part = named ? shared.map.find(ci) : shared.map.end();
             for (auto f : {invoke, specptr}) {
                 if (f == nullptr)
                     continue;
-                if (part != part_names.end())
+                if (part != shared.map.end())
                     f->setName(f == specptr ? part->second : part->second + ".jfptr");
                 f->setLinkage(GlobalValue::ExternalLinkage);
                 // Hidden: a link into an image binds each call to it directly,
@@ -3334,7 +3348,8 @@ extern "C" JL_DLLEXPORT_CODEGEN
 jl_value_t *jl_emit_object_impl(jl_array_t *codeinfos, jl_value_t *parts)
 {
     jl_part_object_t part;
-    emit_part_module(codeinfos, parts, part);
+    jl_part_names_t part_names;
+    emit_part_module(codeinfos, parts, part, part_names);
     auto TM = part_target_machine(part.data->out->TargetTriple);
     compile_part_module(part, *TM);
     return part_object_result(part);
@@ -3352,9 +3367,10 @@ jl_value_t *jl_emit_objects_impl(jl_array_t *items, int32_t threads)
     jl_array_t *results = NULL;
     JL_GC_PUSH2(&results, &items);
     std::vector<jl_part_object_t> parts(n);
+    jl_part_names_t part_names;
     for (size_t k = 0; k < n; k++) {
         jl_svec_t *item = (jl_svec_t *)jl_array_ptr_ref(items, k);
-        emit_part_module((jl_array_t *)jl_svecref(item, 0), jl_svecref(item, 1), parts[k]);
+        emit_part_module((jl_array_t *)jl_svecref(item, 0), jl_svecref(item, 1), parts[k], part_names);
     }
     if (n > 0) {
         unsigned workers = threads > 0 ? (unsigned)threads : std::max(1u, std::thread::hardware_concurrency());
