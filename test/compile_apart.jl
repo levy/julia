@@ -125,3 +125,84 @@ print(emit() == emit())
         @test readchomp(`$(Base.julia_cmd()) --startup-file=no $file`) == "true"
     end
 end
+
+# A process writes the changes of its session as a package file: a module of its
+# own, and a method that it added to a module of an image. The writer of a
+# package file lists a method for the load only when no image holds its module,
+# so the process names that method (`jl_set_session_methods`). A new process
+# restores the file: with the list the method is active and has its code, and
+# without the list no call finds it.
+const session_methods_write_script = """
+const out = ARGS[1]
+const object_file = joinpath(out, "SessionChanges.o.a")
+const header_file = joinpath(out, "SessionChanges.ji")
+const new_code = Any[]    # the runtime does not keep the list of new code alive
+function set_option!(name::Symbol, value)
+    index = findfirst(==(name), fieldnames(Base.JLOptions))
+    T = fieldtype(Base.JLOptions, index)
+    p = Ptr{T}(cglobal(:jl_options, Base.JLOptions)) + fieldoffset(Base.JLOptions, index)
+    unsafe_store!(p, value isa String ? pointer(value) : T(value))
+end
+# The module of the changes is the module of the build: a new root of a method
+# gets its key.
+function begin_session()
+    set_option!(:incremental, 1)
+    set_option!(:outputji, header_file)
+    m = Core.eval(Base.__toplevel__, :(module SessionChanges
+        const methods = Any[]
+    end))
+    set_option!(:outputji, C_NULL)
+    set_option!(:incremental, 0)
+    return m
+end
+const SessionChanges = begin_session()
+Core.eval(Base, :(sum(x::Val{:session_probe}) = 42))
+push!(SessionChanges.methods, which(sum, (Val{:session_probe},)))
+precompile(sum, (Val{:session_probe},))
+ccall(:jl_set_newly_inferred, Cvoid, (Any,), new_code)
+ccall(:jl_tag_newly_inferred_enable, Cvoid, ())
+ccall(:jl_push_newly_inferred, Cvoid, (Any,), Base.method_instance(sum, (Val{:session_probe},)).cache)
+ccall(:jl_tag_newly_inferred_disable, Cvoid, ())
+ARGS[2] == "list" && ccall(:jl_set_session_methods, Cvoid, (Any,), SessionChanges.methods)
+# The exit of Julia writes the package file.
+function finish()
+    set_option!(:incremental, 1)
+    set_option!(:outputo, object_file)
+    set_option!(:outputji, header_file)
+    exit(0)
+end
+finish()
+"""
+
+const session_methods_load_script = """
+const out = ARGS[1]
+const header_file = joinpath(out, "SessionChanges.ji")
+header = open(io -> (Base.isvalid_cache_header(io); Base.parse_cache_header(io, header_file)), header_file)
+depmods = Any[something(Base.maybe_loaded_precompile(key, id), Base.maybe_root_module(key)) for (key, id) in header[3]]
+restored = ccall(:jl_restore_package_image_from_file, Any, (Cstring, Any, Cint, Cstring, Cint),
+                 joinpath(out, "SessionChanges.so"), depmods, false, "SessionChanges", false)
+restored isa Exception && throw(restored)
+Base.ReinferUtils.insert_backedges_typeinf(restored[3])
+answer = try
+    string(Base.invokelatest(sum, Val(:session_probe)))
+catch e
+    e isa MethodError ? "no method" : rethrow()
+end
+compiled = count(x -> x isa Core.CodeInstance && x.max_world == typemax(UInt), restored[3])
+print(answer, " ", compiled >= 1)
+"""
+
+@testset "a package file with a method of the session for a module of an image" begin
+    mktempdir() do dir
+        write_file = joinpath(dir, "write.jl")
+        load_file = joinpath(dir, "load.jl")
+        write(write_file, session_methods_write_script)
+        write(load_file, session_methods_load_script)
+        for (mode, answer) in (("list", "42 true"), ("none", "no method true"))
+            out = mkpath(joinpath(dir, mode))
+            run(`$(Base.julia_cmd()) --startup-file=no --threads=1 $write_file $out $mode`)
+            Base.Linking.link_image(joinpath(out, "SessionChanges.o.a"), joinpath(out, "SessionChanges.so"))
+            @test readchomp(`$(Base.julia_cmd()) --startup-file=no $load_file $out`) == answer
+        end
+    end
+end
