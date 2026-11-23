@@ -601,10 +601,34 @@ static int jl_collect_methtable_from_mod(jl_methtable_t *mt, void *env) JL_CANSA
 // Collect methods of external functions defined by modules in the worklist
 // "extext" = "extending external"
 // Also collect relevant backedges
+// The methods that a process asks its package file to carry, with
+// `jl_set_session_methods`: methods that the process added to a module of an
+// image. The caller keeps the list alive until the file is written.
+static jl_array_t *session_methods = NULL;
+JL_DLLEXPORT void jl_set_session_methods(jl_value_t *methods)
+{
+    if (methods == jl_nothing)
+        methods = NULL;
+    if (methods != NULL)
+        JL_TYPECHK(jl_set_session_methods, array_any, methods);
+    session_methods = (jl_array_t*)methods;
+}
+
 static void jl_collect_extext_methods(jl_array_t *methods, jl_array_t *records, jl_array_t *mod_array) JL_CANSAFEPOINT
 {
     struct extext_collection s = {methods, records};
     jl_foreach_reachable_mtable(jl_collect_methtable_from_mod, mod_array, &s);
+    if (session_methods) {
+        // A method of a module that no image holds is in the list above already.
+        size_t i, l = jl_array_nrows(session_methods);
+        for (i = 0; i < l; i++) {
+            jl_method_t *m = (jl_method_t*)jl_array_ptr_ref(session_methods, i);
+            if (jl_is_method(m) && !jl_object_in_image((jl_value_t*)m) && jl_object_in_image((jl_value_t*)m->module)) {
+                jl_array_ptr_1d_push(methods, (jl_value_t*)m);
+                jl_array_ptr_1d_push(records, jl_get_ext_backinterferences(m));
+            }
+        }
+    }
 }
 
 // Headers
