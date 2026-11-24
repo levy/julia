@@ -2204,6 +2204,44 @@ Each measure runs on the generated project, for stock and for our build, in
       5. The first prepare of the loaded process takes the parts of the
          normal build.
 
+- [ ] **ST. The trial on real code** (the owner, 2026-11-24, to the question
+      "Do I work next on point 2, so that the check of an edit on projectured
+      compares only what the edit can change?": "Yes"). The measure of step SP
+      found that 2,502 of the 2,565 candidates of projectured are reached with
+      each edit, because the names that they read can reach a function of
+      `RC_LOOKUP_NAMES`. Its parts, fixed before the work:
+      - [ ] T1. The measure on projectured: for each name of
+            `RC_LOOKUP_NAMES` alone, how many candidates it reaches with each
+            edit, and through which items (a macro, a function of the kernel).
+      - [ ] T2. The rule: what is a look-up of a name that no text shows. The
+            model is written first (the head of `reach.jl`), then the code.
+      - [ ] T3. The check on projectured: a fixed list of 12 real edits (the
+            body of a function in the kernel, in the platform and in a domain;
+            a function that many call; a field of a struct; a constant; the
+            body of a macro; a new method; a method of a Base function for a
+            type of the project; a docstring; a new file line that moves
+            code; an `include` line), each with the check of the rule: no
+            candidate that differs is left out. For each: the candidates
+            reached, and the time of the apply.
+      - [ ] T4. The tests and the gates of the test project with the rule and
+            its check (the tests, the 55 edit cases, the hazard chain, the
+            file of changes on the small project in two passes).
+      - [ ] T5. The numbers and the documents (the architecture document, the
+            status file).
+      Rules of this step (mine):
+      - Projectured runs with its fix for Julia 1.15 (below). No file of it
+        changes; the edits of T3 live in a worktree that goes away.
+      - The apply of T3 runs in a loaded process with no image: the first
+        image costs 58 minutes, and the apply is the same code. The file of
+        changes is not measured again in this step.
+      - The hidden global of a docstring (point 3 of the report) is no part of
+        this step: it concerns the selection after the apply.
+
+      The fix of projectured for Julia 1.15 (the owner, 2026-11-24: "Also, you
+      can fix projectured to make it work on 1.15, and push the fix. I assume
+      it's small."): the six tests of P1 become `Base.isType(argument)`, on a
+      branch of projectured, with the land run of its `CLAUDE.md`.
+
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
         lines it reached.
