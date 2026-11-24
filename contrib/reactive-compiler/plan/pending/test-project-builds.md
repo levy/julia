@@ -2253,26 +2253,43 @@ Each measure runs on the generated project, for stock and for our build, in
       - [ ] T2. The rule: what is a look-up of a name that no text shows. The
             model is written first (the head of `reach.jl`), then the code.
             After T1 this part can not be done as written: no rule of that
-            kind bounds the candidates. My proposal for it, which waits for
-            the word of the owner (it changes how the trial compares, and not
-            only which candidates it takes):
-            - A candidate that expands a macro is compared by its expansion,
-              before and after the edit, with the made names numbered. The
-              expansion is all that the code of the macro gives to the
-              program, so no rule about that code is needed.
-            - With an equal expansion, the trial evaluates the candidate only
-              when a type that the expansion names was bound again by the
-              edit (the bindings that the trial has rebound: exact, no
-              closure), or when a call at the top level of the expansion
-              gives another value (the call alone is evaluated, and not the
-              item).
-            - The other candidates (initializers, statements) are evaluated
-              as now.
-            - The copies of the trial work in parallel on parts of the
-              candidates.
-            - The estimate for projectured: about 3.5 s of expansions and
-              numbering and about 5 s of evaluations for one copy, in place
-              of 25 to 39 s; with 7 copies about 1.5 to 2 s.
+            kind bounds the candidates. What a second look found (2026-11-24):
+            - The trial already compares a candidate that expands a macro by
+              its expansion, and does not evaluate it (`rc_candidate_prints`).
+              My first proposal for this part asked for that; it was there.
+            - The cost is in how the copy runs. In a process that compiles,
+              one pass over the 2,171 macro candidates takes 2.06 s for the
+              expansions and 0.87 s for their prints (`rc_print`): 1.35 ms for
+              each candidate. A plain hash of an expansion with numbered names
+              takes 0.39 s for all.
+            - In the copy of the trial, which runs code with no machine code
+              in the interpreter (D3), the same work takes 4.2 ms for each
+              candidate with the first image (the measure of step SP: 10.6 s
+              for 2,520), and 16 ms in a loaded process with no image (3.9 ms
+              for the expansion, 12.3 ms for its print, which is interpreted
+              there).
+            - An initializer costs 4.4 ms for its evaluation and 1.7 ms for
+              the print of its value; a statement 18 ms and 16 ms (the loaded
+              process with no image).
+            - A gap of the trial, found by reading: 754 expansions run a call
+              at their top level (a constant of `@document`). The trial
+              compares the expansion, and not the value of that call. An edit
+              that changes that value and not the expansion is not seen.
+            So this part becomes the cost of one candidate and the count of
+            copies, by these proposed decisions (mine):
+            - T2a. The copy runs compiled code for the work of the trial: the
+              functions of the trial get their machine code before the copy
+              is made (a rehearsal in the loaded process of the first build),
+              and the report of the interpreted functions is the guard.
+            - T2b. The print of an expansion is a plain hash with the made
+              names numbered.
+            - T2c. The trial works in several copies, each on a part of the
+              candidates, where the order of the load allows it.
+            - T2d. The value of a call at the top level of an expansion is
+              compared (the gap above).
+            - The estimate for projectured, from the measured parts: about 6 s
+              for one copy after T2a and T2b (25 to 39 s now), and 1 to 2 s
+              with T2c.
       - [ ] T3. The check on projectured: a fixed list of 12 real edits (the
             body of a function in the kernel, in the platform and in a domain;
             a function that many call; a field of a struct; a constant; the
