@@ -70,6 +70,35 @@ that take a minute. The owner also asked for a file with the current numbers
 (times, memory), open in the editor: `STATUS.md` in the CompilerServer.jl
 worktree, not tracked.
 
+The owner, 2026-11-24, to the question "Do I try projectured on the new Julia
+with CompilerServer.jl next (a first build and one edit, as a measure only)?":
+
+> Yes, try projectured, as a measure only
+
+So a measure on projectured is in the scope (step SP). The move of its builds
+is not: they stay on the merged branch until CompilerServer.jl is better in
+each aspect.
+
+The owner, 2026-11-24, a goal for both products:
+
+> as a goal we should make the build (both executable binary and package
+> binaries) such that they don't refuse, if they can't build the incremental
+> way, they just build the non-incremental way, no?
+
+So a build does not refuse an edit. When the incremental way can not carry an
+edit, the build does the non-incremental way by itself, and its result is the
+same product. Where this stands on 2026-11-24:
+
+- The package files: the writers do not refuse. A writer builds each stale
+  package again and takes the machine code that the store holds.
+- The executable by the file of changes: the process answers "whole image" for
+  an edit that the file can not carry (a global variable, `using`, `import`,
+  `export`, a new module, a statement with a state). The command that then
+  writes the whole image by itself is not built.
+- The apply in a loaded process: it refuses an edit that it can not apply in
+  place (12 of the 55 edit cases of the gate). The caller must then load the
+  project again; no command does that by itself.
+
 ## What exists, and what we measured
 
 The mechanisms:
@@ -1797,27 +1826,131 @@ Each measure runs on the generated project, for stock and for our build, in
       owner, 2026-11-24, to the question "Do I make the trial compare only the
       candidates that the edit can reach?": "Yes"). Its parts, fixed before the
       work:
-      - [ ] R1. The measure: where the time of one candidate goes, in a build
-            of the medium project.
-      - [ ] R2. The rule (`rc_reach`). An item names the names of its text, and
-            it gives names: its own name, the names of its methods, and the
-            names that its evaluation can write. A name is touched when a
-            changed item gives it, or when an item that names a touched name
-            gives it. The trial compares a candidate only when its evaluation
-            reads a touched name. Where names do not bound what an evaluation
-            reads (a method of a function of another package for no type of
-            the project, an expression that is no plain definition, a function
-            that looks a name up at run time, a value that load-time code can
-            write), the rule takes the wider set, up to each candidate as
-            before.
-      - [ ] R3. The check of the rule: an option of the apply with which the
-            trial compares each candidate as before, and reports each candidate
-            that differs and that the rule left out. The gates run with it.
-      - [ ] R4. The gates with the rule and its check: the tests, the gate of
-            the 55 edit cases, the hazard gate, the gate of the file of changes
-            (small, two passes; medium), the harness guard.
-      - [ ] R5. The measure with the rule, and the documents (the architecture
-            document, the status file).
+      - [x] R1. The measure: where the time of one candidate goes, in a build
+            of the medium project (the edit of the body of a leaf function;
+            the process of the changes 4.2 s, of that the apply 3.0 s; a
+            profile with `perf`, 1999 samples for each second, 8 cores).
+            - The copy of the process that does the trial has 60 % of the
+              samples of the whole build. It evaluates 433 candidates two
+              times, 2.8 ms for each evaluation. The largest part is the print
+              of each result: the dispatch of calls with an unknown type
+              (12 % of all samples), reads of fields by number (8 %), memory
+              for boxed values (6 %).
+            - The first image has no machine code for 35 of the 193 functions
+              of the apply and of the file of changes. The copy does not
+              compile (D3), so it ran 28 functions of the package in the
+              interpreter: the loop of the trial and the functions around
+              each evaluation, and not the print. With the compiler in the
+              copy, the copy compiles 8 of them as roots (1.2 s), and the
+              closures of each evaluation again (7.1 s in all).
+            - The process itself compiles 133 functions in each build
+              (0.39 s): 58 of the package, and 75 of Base for types of the
+              package. 0.16 s of that was one function of the warm-up of the
+              apply (`rc_warm`), which ran in each process. The warm-up now
+              runs in the loaded process of the first build
+              (`changes_base!`).
+            - So the count of the candidates is the larger cost, as the plan
+              said. The machine code of the package in the first image is a
+              second cost, about 0.2 to 0.4 s for each build; it is open
+              (below).
+            - A copy can report the functions of the package that it ran in
+              the interpreter (`rc_interpreted`), with the check of R3.
+      - [x] R2. The rule (`rc_reach`, `src/reach.jl`). An item names the
+            names of its text, and it gives names. A name is touched when a
+            changed, new or removed item gives it, or when an item that names
+            a touched name gives it. The trial compares a candidate only when
+            its evaluation reads a touched name. As built:
+            - What an item gives: its own name, and the name of each method
+              that the program holds for it. A method of a function of another
+              package (`Base.show(io, x::T)`), a constructor and a method of a
+              callable object give the tracked types of the signature, and not
+              the name of the function: most code names `show` or `length`.
+              An expression that is no definition gives each name of its text
+              that a tracked module binds.
+            - Each candidate is reached (as before the rule) when a changed
+              item is an `import`, an `export`, an `include`, a module or an
+              expression that is no plain statement; when a changed method of
+              a function of another package has no tracked type in its
+              signature; when the ledger does not hold each file; when the
+              rule throws.
+            - A candidate that is an `eval` statement, or that can run a
+              function that looks a name up when it runs (`RC_LOOKUP_NAMES`),
+              is reached with each edit.
+            - What the text does not show is found when the trial evaluates a
+              change (`rc_reach_missing`): the methods that the evaluation
+              defined, the constants that it bound, and the globals that its
+              code can write. A name of these that is not touched ends the
+              trial (the line `wide`), and the trial runs again with each
+              candidate. A first form of the rule did this from the text: it
+              reached 109 of 433 candidates for a body edit, because one table
+              that load-time code fills touched each constant with a part that
+              can change.
+            - A fact of this Julia: `Type{T}` is a kind of its own
+              (`Core.TypeEq`, `Core.TypeEgal`), and a walk over the types of a
+              signature must enter it.
+            - The limits: the rule works with names with no module and no
+              scope, so a local or a field with the name of a tracked function
+              makes the reach wider, never smaller. A value that code of
+              another package holds and gives back with no tracked name is not
+              seen; the rule for the candidates has the same limit.
+      - [x] R3. The check of the rule: `RC_REACH_CHECK` (the option
+            `--check-reach` of the process of the changes, the key
+            `check_reach` of a request, the keyword `check_reach` of
+            `check_chain`, on by default there). With it the trial compares
+            each candidate as before, and it reports each candidate that
+            differs and that the rule left out (`REACH MISS`). With it a copy
+            also reports the functions of the package that it ran in the
+            interpreter.
+      - [ ] R4. The gates with the rule and its check, with the final code.
+            Open: the harness guard on a quiet machine. The rest is done:
+            - The 187 tests pass.
+            - The gate of the 55 edit cases (43 applied, 12 refused) and the
+              hazard chain pass with the check and with no check: no miss. 17
+              of the 48 trials of the cases take each candidate, and 1 of the
+              4 of the hazard chain; in one case the trial ran again after a
+              `wide` line.
+            - The gate of the file of changes passes: small with the check and
+              a second pass with no check; medium with no check, with the
+              check on a new build, and four more passes (the rule and each
+              candidate in turn). No miss in any pass.
+            - The gate of the image from a fork passes.
+            - The harness guard has no clean result. The machine ran a CI job
+              of another account (load average 12 to 17). Run 1: 2 of the 369
+              checks failed, both in the row "taking back: the body of a leaf
+              function" (5.7 s against 4.48 s of stock; start 95.1 ms against
+              87.9 ms). Run 2, the same code: that row passed (3.61 s against
+              4.55 s), and 17 other time checks failed (15 wall times, 1 CPU
+              time, 1 start time). The 352 checks that are no time passed in
+              both runs. The harness (`bench/run.jl`) does not run the apply.
+              A run on a quiet machine is open.
+      - [x] R5. The measure with the rule, and the documents (section 11.3 of
+            the architecture document, the status file).
+            - The medium project (433 candidates), the rule and each candidate
+              in turn on one first image, two passes of each; wall time from
+              the start of the process to the linked file; 7 cores; load
+              average 14 to 16. With the rule: 0.78 to 2.36 s for 8 of the 9
+              edits with a change, and the apply 0.40 to 1.05 s. With each
+              candidate: 2.30 to 7.18 s for the same edits, and the apply 1.88
+              to 5.88 s. The body of a leaf function: 1.95 and 2.07 s against
+              5.50 and 6.41 s.
+            - The rule reaches 0, 1 or 7 candidates for these edits. The trial
+              takes 0.11 to 0.37 s (with each candidate: 1.6 to 5.4 s).
+            - The ninth edit, a file with a new name, changes an `include`
+              line: each candidate, 4.14 and 4.26 s.
+            - The small project, the second pass with the rule: 0.57 to 1.41 s
+              for an edit with a change (before the rule: 0.55 to 1.78 s on a
+              quiet machine).
+            - What is left of a build of a body edit on the medium project
+              (about 1.9 s): the start of the process and the write of the
+              file at its exit 0.9 s, the apply 0.5 s, the compile of the
+              invalid code 0.3 s.
+      Open after this part:
+      - The machine code of the functions of the apply and of its copy in the
+        first image (R1): about 0.2 to 0.4 s for each build. The report of
+        the interpreted functions is its guard.
+      - Names with a scope or a module: the lowered code of a method has the
+        exact global names.
+      - An edit of an `include` line takes each candidate.
       Proposed decisions of this part (mine):
       - The image of the first build stays until a whole build: the binary of
         an edit is that image and the file. A whole build makes the base
@@ -1855,6 +1988,37 @@ Each measure runs on the generated project, for stock and for our build, in
         there a store of these results is the way to skip the stages.
       - Decision point (the owner decides): after the measure, which results
         go into the store.
+
+- [ ] **SP. The measure on projectured** (the owner, 2026-11-24: "Yes, try
+      projectured, as a measure only"). Its parts, fixed before the work:
+      - [ ] P1. The Julia of CompilerServer.jl (1.15-DEV, the branch
+            `pr-linked-products`) loads projectured: a worktree of projectured
+            at `main` with a depot of its own; the resolve, the stock package
+            files, the load of the package of the binary (`ProjecturedBuild`),
+            one run of its workload. Each package that does not load, with its
+            error.
+      - [ ] P2. The package files after one edit of the body of a function low
+            in the load order: stock against the writers with parts. Wall
+            time, CPU time, peak memory, new parts.
+      - [ ] P3. The executable `projectured`: the first build (the normal
+            build with parts, then the loaded process and its first image),
+            then one edit by the file of changes. Wall time and peak memory of
+            each stage; the candidates of the trial and how many the edit
+            reaches; the binary against its sources.
+      - [ ] P4. The report: each number beside the one of the merged branch
+            (whole build, rebuild, start) and of stock, each fault with its
+            cause, and what is missing for a replacement.
+      Rules of the measure (mine):
+      - Nothing of projectured changes. The work runs in a worktree of its
+        own, with a depot of its own under `/var/tmp`; both go away at the
+        end.
+      - A small local fault of CompilerServer.jl that stops a part is fixed on
+        the branch `test-project-builds` and listed. A fault that needs a
+        design stops that part: it is written down, and the measure goes on
+        with the next part.
+      - Each build is a bounded job. A build that needs more memory than the
+        machine has free is reported and not forced.
+      - The second large application is not part of the measure.
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
