@@ -2323,14 +2323,47 @@ Each measure runs on the generated project, for stock and for our build, in
             - Open, by the numbers of the measured parts: the walks of the
               statements (70 candidates of projectured, each a run of its
               own), and the expansions themselves (2 s for one pass).
-      - [ ] T3. The check on projectured: a fixed list of 12 real edits (the
+      - [x] T3. The check on projectured: a fixed list of 12 real edits (the
             body of a function in the kernel, in the platform and in a domain;
             a function that many call; a field of a struct; a constant; the
             body of a macro; a new method; a method of a Base function for a
             type of the project; a docstring; a new file line that moves
             code; an `include` line), each with the check of the rule: no
             candidate that differs is left out. For each: the candidates
-            reached, and the time of the apply.
+            reached, and the time of the apply. Done 2026-11-24 with
+            CompilerServer.jl `181a4f3`, each edit in a loaded process of its
+            own with no image (3 cores; the copy of such a process is slower
+            than the one of an image process, so the times are upper bounds):
+
+            | edit | candidates compared | differ | the apply |
+            |---|---|---|---|
+            | the body of a kernel function (`set_clock_time!`) | 2,520 | 0 | 32.7 s |
+            | the body of a platform function (`run_application_command`) | 1,264 | 0 | 19.0 s |
+            | the body of a function of the git domain | 150 | 0 | 5.0 s |
+            | a kernel function that 583 expansions call, the same value | 2,518 | 0 | 32.9 s |
+            | the type of a field of a struct of the git domain | 150 | 0 | 5.9 s |
+            | the value of a constant of the platform | 1,278 | 0 | 19.7 s |
+            | the body of a macro (`@count_performance`) | 2,524 | 0 | 46.7 s (the trial ran two times) |
+            | a new function | 150 | 0 | 4.6 s |
+            | a new method of `Base.show` for a type of the project | 150 | 0 | 8.4 s |
+            | a docstring | 150 | 0 | 4.7 s |
+            | a new line that moves code | 0 | 0 | 2.6 s |
+            | a new file and its `include` line | 139 | 0 | 4.8 s |
+
+            - Each of the 12 was applied; none was refused, and the check
+              named no candidate that the rule left out. The rule reaches
+              2,502 candidates with each edit, so the count that is compared
+              is the count of the candidates after the edit in the load order.
+            - A thirteenth edit for T2d: the type function that the constants
+              of `@document` call (`_get_cell_layout_value_type` for a
+              `DataType`) gives `Float32` for `Float64`. The expansions stay
+              equal. The trial found 4 candidates that differ, evaluated them
+              again, and stopped at an error of projectured itself (a
+              `Float64` written into a field that is now declared `Float32`):
+              the apply refused the edit, as a whole load would fail. Before
+              T2d the trial found no difference for this edit.
+            - A first form of that edit changed the method for a value that is
+              no type, which no constant calls: 0 differ, correctly.
       - [ ] T4. The tests and the gates of the test project with the rule and
             its check (the tests, the 55 edit cases, the hazard chain, the
             file of changes on the small project in two passes).
@@ -2375,7 +2408,8 @@ Each measure runs on the generated project, for stock and for our build, in
       on `7870ffc4a`, and `origin/main` is at `71376740f` with the 16 commits
       of the other session. The calls of the kernel test package are recorded
       again after the land, as the rules of projectured ask: 4,616 calls,
-      commit `aea74aa7a` on `main`, not pushed. The worktrees, the depots and
+      commit `aea74aa7a` on `main`, pushed at 20:10 by the word of the owner
+      ("Yes"). The worktrees, the depots and
       the branches of the fix are removed; the depot of the package files for
       Julia 1.15 (`/var/tmp/projectured-julia-julia-115-depot-v115`) stays for
       the measures of step ST.
