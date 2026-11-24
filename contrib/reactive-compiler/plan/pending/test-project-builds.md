@@ -1922,7 +1922,15 @@ Each measure runs on the generated project, for stock and for our build, in
               4.55 s), and 17 other time checks failed (15 wall times, 1 CPU
               time, 1 start time). The 352 checks that are no time passed in
               both runs. The harness (`bench/run.jl`) does not run the apply.
-              A run on a quiet machine is open.
+              Run 3, with the final code (`20f5677`) on a calmer machine (load
+              average 3.5 at its start, 8.4 at its end): 1 of the 369 checks
+              failed, in a third row ("new worktree: another commit", 5.51 s
+              against 5.09 s of stock; in five runs of before the rule the two
+              were equal within 4 %). The one code of this part that a build
+              of the harness runs is the load of the package by a writer:
+              22 to 27 ms before the rule and after it (6 loads of each, in
+              turn). So no run blames the rule, and no run is clean. A run on
+              a quiet machine is open.
       - [x] R5. The measure with the rule, and the documents (section 11.3 of
             the architecture document, the status file).
             - The medium project (433 candidates), the rule and each candidate
