@@ -2372,11 +2372,35 @@ Each measure runs on the generated project, for stock and for our build, in
             refused) and the hazard chain with the check and with no check;
             the file of changes on the small project in two passes, and on
             the medium project after T2a.
-      - [ ] T5. The numbers and the documents (the architecture document, the
+      - [x] T5. The numbers and the documents (the architecture document, the
             status file). The documents are written (CompilerServer.jl, the
-            commit after `181a4f3`). Open: the time of the file of changes on
-            projectured from a first image, which waits for 26 GB of free
-            memory.
+            commit after `181a4f3`). The file of changes on projectured from
+            a first image, measured 2026-11-24 23:05 to 23:56 (CompilerServer.jl
+            `18de2a6`, Julia `27c6d4974d`, 7 cores, load average 2.5 to 4,
+            wall time):
+
+            | stage | measure | before the three changes of the trial |
+            |---|---|---|
+            | the normal build with parts | 1,755 s, CPU 2,228 s, largest process 14.1 GB | 2,025 s |
+            | the loaded process | 1,120 s: load 63 s, first prepare 1,007 s (149,195 functions), save 45 s; resident 11.8 GB | 1,394 s |
+            | the link | 12.1 s | 14 s |
+            | a file of changes, the body of a kernel function with a docstring | 30.8 s from the start of the process to the written file; the apply 27.9 s, of which the trial 25.5 s; compile again 0.8 s; selection 0.2 s; peak resident 4.0 GB; file 194 KB | 46.0 s, with two points changed in the process |
+            | the same with the check of the rule | 30.5 s; 2,520 candidates compared | |
+            | a file of changes, a new comment line | 4.2 s; the apply 2.4 s; peak resident 1.1 GB; file 10 KB | 5.5 s |
+            | a run of the executable with a wrong option | 0.83 to 0.95 s | 0.94 to 1.45 s |
+
+            The trial of the body edit compares 2,468 of the 2,565
+            candidates: 11.7 s for the prints of before the edit, and 13.3 s
+            for the evaluation of the edit with the prints of after it. That
+            is 4.7 ms for each candidate in each of the two halves (the
+            medium test project: 1.5 ms). What these 4.7 ms are is not split
+            by a measure. Two changes can take most of the 25 s, and neither
+            is built:
+            - The prints of before the edit are the same for each edit,
+              because each process of the changes starts from the same first
+              image. The loaded process can make them once, and the image
+              can hold them (mine, not decided).
+            - Part T2c: several copies of the process do the second half.
       Rules of this step (mine):
       - Projectured runs with its fix for Julia 1.15 (below). No file of it
         changes; the edits of T3 live in a worktree that goes away.
@@ -2422,7 +2446,7 @@ Each measure runs on the generated project, for stock and for our build, in
       Julia 1.15 (`/var/tmp/projectured-julia-julia-115-depot-v115`) stays for
       the measures of step ST.
 
-- [ ] **SD. A documented definition in a file of changes** (the owner,
+- [x] **SD. A documented definition in a file of changes** (the owner,
       2026-11-24, to the question "Do I make the file of changes leave out
       that hidden global?": "Yes"). Each edit of a definition with a docstring
       answered "whole image": the doc macro of Julia makes a hidden global
@@ -2468,10 +2492,14 @@ Each measure runs on the generated project, for stock and for our build, in
             start of the process to the written file, second pass: a new
             function with a docstring 0.49 s, a new text of the docstring of
             a struct 0.79 s.
-      - [ ] D4. The documents, and the time on projectured with no change in
+      - [x] D4. The documents, and the time on projectured with no change in
             the process. The run is that of part T5 of step ST: one run from
             a first image. The architecture document is written (`18de2a6`).
-            Open: the run on projectured, which waits for free memory.
+            Measured 2026-11-24 23:55 with the package as it is at `18de2a6`:
+            the edit of the body of `set_clock_time!` of the kernel, which has
+            a docstring, gives a written file in 30.8 s (1 docstring in the
+            file, 1 hidden global left out; before: the answer "whole image"),
+            and the executable with the first image and the file runs.
       Found in this step, and open:
       - An edit that removes a docstring gives a written file, and the
         program keeps the docstring (a probe on the medium project: 24
