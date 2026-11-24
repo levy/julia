@@ -1817,7 +1817,8 @@ Each measure runs on the generated project, for stock and for our build, in
         checked as if the new names were in the first image.
       - Not carried, and not seen as a difference by the gate: a docstring
         of a function (the table of the docstrings of a module is a value
-        of the image).
+        of the image). Carried and compared by the gate since step SD
+        (2026-11-24).
       - The image of the first build holds CompilerServer.jl (246 MB against
         201 MB), and the first build needs the normal build before it (for
         the app folder and the store).
@@ -2420,6 +2421,68 @@ Each measure runs on the generated project, for stock and for our build, in
       the branches of the fix are removed; the depot of the package files for
       Julia 1.15 (`/var/tmp/projectured-julia-julia-115-depot-v115`) stays for
       the measures of step ST.
+
+- [ ] **SD. A documented definition in a file of changes** (the owner,
+      2026-11-24, to the question "Do I make the file of changes leave out
+      that hidden global?": "Yes"). Each edit of a definition with a docstring
+      answered "whole image": the doc macro of Julia makes a hidden global
+      (`#1#val`) at each evaluation, and the selection took it for a global
+      variable. Its parts, fixed before the work:
+      - [x] D1. The selection leaves a global variable with a hidden name of
+            a macro expansion (`#<number>#<name>`) out, when no method of the
+            session names it. A hidden global that a method names stays a
+            reason for the whole image. The check of the methods is mine: the
+            name alone does not prove that no code reads the variable, because
+            a function that the same expansion defines can read it.
+            Done 2026-11-24 (CompilerServer.jl `18de2a6`):
+            `changes_hidden_name`, `changes_named_by`. Facts of Julia
+            1.15-DEV, from a probe: a top-level assignment of an expansion to
+            a variable of its own makes a global of the kind "global" with the
+            name `#<number>#<name>`; a variable that the expansion declares
+            with `global` keeps its plain name; a method reads such a global
+            through a `GlobalRef`, and writes it with
+            `Core.setglobal!(module, :name, value)`, so the write names it
+            with a quoted symbol.
+      - [x] D2. The file carries the docstrings of the session. This part is
+            mine, found in the work: a docstring is data in the store of its
+            module, and the file carried only code and names. With D1 alone,
+            the product keeps the old text of an edited docstring and has no
+            text for a new documented function. Before D1 the answer "whole
+            image" hid this. Done 2026-11-24 (`18de2a6`): the list `DOCS` of
+            the module of the changes holds each docstring that no image
+            holds, with its module, its binding and its signature
+            (`changes_docs!`), and the install puts it into the store of its
+            module (`changes_install_doc!`). The store of a module with no
+            docstring in the image is a new constant of the module, and the
+            file carries it as a name.
+      - [x] D3. The tests: the selection in the test process; a docstring
+            case in the test that writes and loads a file; two cases of the
+            changes gate (a new function with a docstring, the text of a
+            docstring), for which the answer "whole image" is a failure.
+            Done 2026-11-24: 209 tests pass (196 before). The gate also
+            compares, for each edit, the docstrings of the project in a
+            process with the image and the file with those of a session from
+            the edited sources. It passes on the medium project with a new
+            first image, in two passes (with the check of the rule of the
+            reach, and with the rule), 14 cases each. Wall time from the
+            start of the process to the written file, second pass: a new
+            function with a docstring 0.49 s, a new text of the docstring of
+            a struct 0.79 s.
+      - [ ] D4. The documents, and the time on projectured with no change in
+            the process. The run is that of part T5 of step ST: one run from
+            a first image. The architecture document is written (`18de2a6`).
+            Open: the run on projectured, which waits for free memory.
+      Found in this step, and open:
+      - An edit that removes a docstring gives a written file, and the
+        program keeps the docstring (a probe on the medium project: 24
+        docstrings in the program, 23 in a session from the edited sources).
+        The apply removes the methods of a definition and not its docstring.
+        This was so before this step, and it is the same in a loaded process.
+      - The process of the changes prints the stock warning "Replacing docs
+        for ..." when the apply evaluates a documented definition again.
+      - A new text of the docstring of a struct compiles 14 specializations
+        again (0.10 s on the medium project), as an edit of its constructors
+        does: the apply evaluates the item again.
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
