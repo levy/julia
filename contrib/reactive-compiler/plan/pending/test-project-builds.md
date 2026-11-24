@@ -2210,11 +2210,69 @@ Each measure runs on the generated project, for stock and for our build, in
       found that 2,502 of the 2,565 candidates of projectured are reached with
       each edit, because the names that they read can reach a function of
       `RC_LOOKUP_NAMES`. Its parts, fixed before the work:
-      - [ ] T1. The measure on projectured: for each name of
+      - [x] T1. The measure on projectured: for each name of
             `RC_LOOKUP_NAMES` alone, how many candidates it reaches with each
             edit, and through which items (a macro, a function of the kernel).
+            Measured 2026-11-24 on `main` with the fix for Julia 1.15 (the
+            text, and the program loaded from its package files):
+            - The text: 924 files, 24,343 items, 2,565 candidates: 2,171
+              expand a tracked macro (1,184 type definitions, 616 methods,
+              333 statements, 36 globals and constants), 326 are
+              initializers, 70 are `eval` statements. 30 macros.
+            - Each lookup name alone reaches 2,459 to 2,518 candidates
+              (`names`, `eval`, `getfield`, `methods`, `include`, ...). The
+              closure by names holds 10,200 names in each case. A chain:
+              `@reference_case` names `==`; the project has a method of `==`
+              whose text names `names` (a field).
+            - The exact way does not help. In the lowered code of the 52,919
+              methods of the program (the `GlobalRef`s: no local, no field),
+              the code of `@document` can reach 24,922 of the 25,098 functions
+              and types, through the functions that all code calls (the
+              keyword call, `getindex`, `iterate`). From the one item with a
+              sure lookup, the closure by names still reaches 2,517
+              candidates.
+            - So the call graph of a real program is one group, by names and
+              by exact functions. A rule of the form "this candidate can
+              reach X" answers yes for each candidate. The test project has
+              no function with many methods, so the rule worked there. An
+              edit of one method of a function with many methods
+              (`print_document`) touches each caller of that function in the
+              same way.
+            - The macro candidates in another way: one expansion of all 2,171
+              takes 1.46 s (0.64 ms each; `@document` 1.3 ms), against 10 to
+              15 ms for an evaluation with its print. Two expansions of one
+              text are equal for all 2,171 when the names that an expansion
+              makes are numbered in the order of their first use (0.4 s for
+              two expansions of each).
+            - What the expansions do at the top level: methods, structs,
+              exports and constants. 754 of the 2,171 run a call there: the
+              583 of `@document` (a constant `IC<Name>` whose type holds the
+              call `_get_cell_layout_value_type(T)`), 56 of `@gestures`, 40
+              of `@theme`, 33 of `@compile_ahead`, 20 of `@content_view`, 10
+              of `@domain`, 7 of `@settings`, 5 of `@reference`.
       - [ ] T2. The rule: what is a look-up of a name that no text shows. The
             model is written first (the head of `reach.jl`), then the code.
+            After T1 this part can not be done as written: no rule of that
+            kind bounds the candidates. My proposal for it, which waits for
+            the word of the owner (it changes how the trial compares, and not
+            only which candidates it takes):
+            - A candidate that expands a macro is compared by its expansion,
+              before and after the edit, with the made names numbered. The
+              expansion is all that the code of the macro gives to the
+              program, so no rule about that code is needed.
+            - With an equal expansion, the trial evaluates the candidate only
+              when a type that the expansion names was bound again by the
+              edit (the bindings that the trial has rebound: exact, no
+              closure), or when a call at the top level of the expansion
+              gives another value (the call alone is evaluated, and not the
+              item).
+            - The other candidates (initializers, statements) are evaluated
+              as now.
+            - The copies of the trial work in parallel on parts of the
+              candidates.
+            - The estimate for projectured: about 3.5 s of expansions and
+              numbering and about 5 s of evaluations for one copy, in place
+              of 25 to 39 s; with 7 copies about 1.5 to 2 s.
       - [ ] T3. The check on projectured: a fixed list of 12 real edits (the
             body of a function in the kernel, in the platform and in a domain;
             a function that many call; a field of a struct; a constant; the
