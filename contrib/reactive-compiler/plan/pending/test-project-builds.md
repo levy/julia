@@ -2520,13 +2520,34 @@ Each measure runs on the generated project, for stock and for our build, in
       process with its fork, the link, the process of the changes. For an edit
       that a file of changes can not carry, the process answers "whole image"
       and the caller must build that image. Its parts, fixed before the work:
-      - [ ] E1. The apply keeps the docstrings as a new load of the sources
+      - [x] E1. The apply keeps the docstrings as a new load of the sources
             gives them (the fault found in step SD): the docstrings of an
             expression that the edit removes or replaces go, and the docstring
             of an expression that moves gets its new line. A docstring
             records the file and the line of its expression, so the apply
             finds it by its place. The file of changes carries the removals.
-      - [ ] E2. The command in the package (`executable_build`): with no first
+            Done 2026-11-25 (CompilerServer.jl `6b41ad9`). Facts:
+            - The line that a docstring records is the first line of its
+              expression, in the image and in a session from the sources (a
+              probe).
+            - The docstrings of the expressions that left or that the edit
+              replaces go at the start of the apply, before a line moves and
+              before an evaluation: a new line of one expression can be an
+              old line of another. An expression that is evaluated again as it
+              is loses its docstrings just before its evaluation.
+            - The signature of a method with a type variable is a new object
+              at each evaluation, so stock `doc!` adds a second docstring
+              where it must replace one. The removal by place takes the key
+              of the store itself.
+            - Limits: a docstring that a macro of the project makes records
+              the place of the macro; the file of changes does not carry a new
+              line of a docstring.
+            - The test compares each docstring (binding, signature, text,
+              file, line) of a process that applies an edit with a process
+              that loads the edited sources. 212 tests pass; the gate of the
+              file of changes passes on the medium project with the edit "a
+              docstring that leaves", in two passes of 15 cases.
+      - [x] E2. The command in the package (`executable_build`): with no first
             image it makes the first build (the normal build with parts, the
             loaded process, its fork, the link). Else it runs the process of
             the changes, and by its answer: it links the file and puts it
@@ -2535,16 +2556,54 @@ Each measure runs on the generated project, for stock and for our build, in
             from the sources of now, by itself (after a change of a project
             file: the normal build too). It records each build with its way
             and its reason, and it answers them.
-      - [ ] E3. The gate of the command, on the test project: an edit that a
+            Done 2026-11-25 (`6311994`, `src/executable.jl`). Facts:
+            - The state is in `<app_dir>.build` (the store, the base folder,
+              the work folders, `inputs.toml`, `builds.txt`): the normal build
+              of PackageCompiler removes the app folder.
+            - The children run with the project of the application, then this
+              package, then the standard libraries in the load path.
+            - The inputs that the command checks itself: the manifest of the
+              application, the workload, the statements, the options, Julia,
+              and the sources of this package (the first image holds its
+              code). The process of the changes checks the project files of
+              the tracked packages.
+            - A failure of the process of the changes gives the whole image
+              too, with the exit code and the log as the reason. A failure of
+              the loaded process raises: no slower way is left.
+            - The image writers get the count of the threads that the process
+              can use (`jl_effective_threads`), not the count of the machine:
+              32 threads in a job of 4 cores took more than 8 GB in the fork.
+      - [x] E3. The gate of the command, on the test project: an edit that a
             file carries, a comment, edits that need the whole image (a new
             global variable, an `export`, an edit that the apply refuses), and
             then a small edit again, which must give a file. For each one the
             executable gives the output of its sources, and the way is the
             expected one.
-      - [ ] E4. The package files of the packages that are not tracked, made
+            Done 2026-11-25 (`test/gates/executable.jl`): a chain of 14
+            builds of the small project, each in a process of its own (6
+            cores, a machine with other work, wall time of the command):
+
+            | build | way | time |
+            |---|---|---|
+            | the first build | first | 243.6 s: the normal build 170.2 s, the loaded process 68.8 s, the link 3.5 s |
+            | no edit; the sources of the first build again | nothing | 0.5 to 0.8 s |
+            | the body of a leaf function; a new function | changes | 1.3 to 1.6 s |
+            | a new global variable; an `export`; a new signature of a C entry (refused by the apply); a base folder with no state (the process fails) | whole | 64.6 to 65.6 s: the loaded process 59.8 to 60.7 s (its prepare 45 to 47 s), the link 3.8 s |
+            | a changed workload | first | 121.4 s: the normal build 58.1 s (each part holds), the loaded process 59.1 s |
+
+            After each whole image and after the second first build, a body
+            edit gives a file of changes again. After each build the output
+            of the executable and the docstrings are those of a session from
+            the sources of now. The 220 tests pass.
+      - [x] E4. The package files of the packages that are not tracked, made
             before the loaded process with its flags (point 4 of the list
             after step SP): a real project needs them, the test project has
             no such package.
+            Done 2026-11-25 (`6311994`): the command reads the manifest (no
+            Pkg), and a process with the flags of the loaded process makes the
+            file of each package that has none for these flags. Only the read
+            of the manifest has a test; the run on projectured (E5) is the
+            first run of the process.
       - [ ] E5. The documents and the numbers; a run of the command on
             projectured (the first build, an edit that gives a file, an edit
             that gives the whole image).
