@@ -2484,6 +2484,49 @@ Each measure runs on the generated project, for stock and for our build, in
         again (0.10 s on the medium project), as an edit of its constructors
         does: the apply evaluates the item again.
 
+- [ ] **SE. One command gives the executable** (the owner, 2026-11-24, to
+      the question "Do I build that command next, so that one command always
+      gives the executable and reports which way it took?": "yes"; and the
+      goal of 2026-11-24 that a build does not refuse). Today the pieces are
+      scripts of `bench/` and of the gate: the normal build, the loaded
+      process with its fork, the link, the process of the changes. For an edit
+      that a file of changes can not carry, the process answers "whole image"
+      and the caller must build that image. Its parts, fixed before the work:
+      - [ ] E1. The apply keeps the docstrings as a new load of the sources
+            gives them (the fault found in step SD): the docstrings of an
+            expression that the edit removes or replaces go, and the docstring
+            of an expression that moves gets its new line. A docstring
+            records the file and the line of its expression, so the apply
+            finds it by its place. The file of changes carries the removals.
+      - [ ] E2. The command in the package (`executable_build`): with no first
+            image it makes the first build (the normal build with parts, the
+            loaded process, its fork, the link). Else it runs the process of
+            the changes, and by its answer: it links the file and puts it
+            beside the image; or it removes a file of before, when the
+            sources are those of the image; or it makes the first image again
+            from the sources of now, by itself (after a change of a project
+            file: the normal build too). It records each build with its way
+            and its reason, and it answers them.
+      - [ ] E3. The gate of the command, on the test project: an edit that a
+            file carries, a comment, edits that need the whole image (a new
+            global variable, an `export`, an edit that the apply refuses), and
+            then a small edit again, which must give a file. For each one the
+            executable gives the output of its sources, and the way is the
+            expected one.
+      - [ ] E4. The package files of the packages that are not tracked, made
+            before the loaded process with its flags (point 4 of the list
+            after step SP): a real project needs them, the test project has
+            no such package.
+      - [ ] E5. The documents and the numbers; a run of the command on
+            projectured (the first build, an edit that gives a file, an edit
+            that gives the whole image).
+      Mine, and open for the owner after this step: the command line. The
+      verb `build` of `julia -m CompilerServer` still runs the front of the
+      first plan (`src/driver.jl`: a server applies the edit, and stock
+      PackageCompiler builds the whole application again; it raises on a
+      refusal). The new command is a function; whether it takes the place
+      of that front is a decision.
+
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
         lines it reached.
