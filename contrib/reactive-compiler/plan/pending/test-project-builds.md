@@ -2275,21 +2275,38 @@ Each measure runs on the generated project, for stock and for our build, in
               at their top level (a constant of `@document`). The trial
               compares the expansion, and not the value of that call. An edit
               that changes that value and not the expansion is not seen.
+            - The largest cost, found by timers in the copy of a process that
+              starts from the first image (the medium test project): after
+              each evaluation that defines a method, the package walks the
+              whole method table to find the new methods (`rc_settle!`,
+              `rc_methods_defined`). One walk takes 9.1 ms with the 35,494
+              methods of that process. An initializer with a closure costs
+              5.9 to 7.0 ms for its evaluation and 0.04 ms for its print; a
+              candidate that expands costs 0.40 ms for the expansion and 0.02
+              ms for its print. With the method count of projectured a walk
+              takes longer, and its statements (18 ms and 16 ms) have two.
             So this part becomes the cost of one candidate and the count of
             copies, by these proposed decisions (mine):
-            - T2a. The copy runs compiled code for the work of the trial: the
-              functions of the trial get their machine code before the copy
-              is made (a rehearsal in the loaded process of the first build),
-              and the report of the interpreted functions is the guard.
+            - T2a. One walk of the method table for a run of evaluations: the
+              initializers of the candidates up to the next change are
+              evaluated first, one walk finds the methods of all of them
+              (`RC_WAITING`, `rc_settle_waiting`), and then each result is
+              compared. A statement stays a run of its own. The functions of
+              the trial get their machine code in the first build
+              (`changes_warm`).
+              Done 2026-11-24, CompilerServer.jl `203376c`. The medium test
+              project, the trial with each candidate (4 cores, a busy
+              machine): the comparison of 433 candidates takes 1.36 s (before:
+              2.96 to 3.25 s), and the copy runs 14 functions of the package
+              in the interpreter (before: 33). The 190 tests pass, and the
+              gates of the 55 edit cases, of the hazard chain and of the file
+              of changes (medium, two passes) pass.
             - T2b. The print of an expansion is a plain hash with the made
               names numbered.
             - T2c. The trial works in several copies, each on a part of the
               candidates, where the order of the load allows it.
             - T2d. The value of a call at the top level of an expansion is
               compared (the gap above).
-            - The estimate for projectured, from the measured parts: about 6 s
-              for one copy after T2a and T2b (25 to 39 s now), and 1 to 2 s
-              with T2c.
       - [ ] T3. The check on projectured: a fixed list of 12 real edits (the
             body of a function in the kernel, in the platform and in a domain;
             a function that many call; a field of a struct; a constant; the
@@ -2316,6 +2333,25 @@ Each measure runs on the generated project, for stock and for our build, in
       can fix projectured to make it work on 1.15, and push the fix. I assume
       it's small."): the six tests of P1 become `Base.isType(argument)`, on a
       branch of projectured, with the land run of its `CLAUDE.md`.
+      State 2026-11-24 18:45: the fix is commit `2bea48e98` on the branch
+      `julia-115` of projectured (the six tests, and the test of the
+      supervisor, which defined `include` in a module that has one on a newer
+      Julia). It is not on `main`.
+      - Julia 1.15-DEV: the kernel tests pass (5,330 pass, 5 broken), and the
+        workload of the binary ends in 227 s with 2.4 GB.
+      - Julia 1.13.1: each of the six functions answers the same list with
+        the test of before and with the fix (3, 32, 1, 7, 11, 6 types).
+      - The land run (766 parts, 1h12m): 3,491,661 pass, 10 fail, 2 errors, in
+        four parts: the guard of the exports (`GestureModule.jl:37`), the
+        guard of the documents (two links to a plan that moved to
+        `plan/done`), the edges between slices (screen, focus, clipboard),
+        and the display of an editor with tabs. The fix touches none of these
+        files, and the two guards fail the same way on `main` with no fix.
+      - The fast parts of the second repository against the branch: 265
+        parts, 42,810 pass, no failure.
+      - `main` moved by 13 commits of another session at 18:38 (they touch no
+        file of the fix), and it has 16 commits that are not pushed. So the
+        land and the push wait for the word of the owner.
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
