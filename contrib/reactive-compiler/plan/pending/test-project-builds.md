@@ -2358,7 +2358,11 @@ Each measure runs on the generated project, for stock and for our build, in
       push"): the fix is `71376740f` on `main` of projectured, after a rebase
       on `7870ffc4a`, and `origin/main` is at `71376740f` with the 16 commits
       of the other session. The calls of the kernel test package are recorded
-      again after the land, as the rules of projectured ask.
+      again after the land, as the rules of projectured ask: 4,616 calls,
+      commit `aea74aa7a` on `main`, not pushed. The worktrees, the depots and
+      the branches of the fix are removed; the depot of the package files for
+      Julia 1.15 (`/var/tmp/projectured-julia-julia-115-depot-v115`) stays for
+      the measures of step ST.
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
