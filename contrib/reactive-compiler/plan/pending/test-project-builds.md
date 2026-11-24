@@ -2352,6 +2352,13 @@ Each measure runs on the generated project, for stock and for our build, in
       - `main` moved by 13 commits of another session at 18:38 (they touch no
         file of the fix), and it has 16 commits that are not pushed. So the
         land and the push wait for the word of the owner.
+      Landed and pushed 2026-11-24 19:05 (the owner, to "Do I rebase the fix on
+      `main` and land it there now, and leave the push of `main` until you
+      approve the 16 commits of the other session?": "Yes, I agree and also
+      push"): the fix is `71376740f` on `main` of projectured, after a rebase
+      on `7870ffc4a`, and `origin/main` is at `71376740f` with the 16 commits
+      of the other session. The calls of the kernel test package are recorded
+      again after the land, as the rules of projectured ask.
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
