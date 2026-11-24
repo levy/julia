@@ -2364,11 +2364,18 @@ Each measure runs on the generated project, for stock and for our build, in
               T2d the trial found no difference for this edit.
             - A first form of that edit changed the method for a value that is
               no type, which no constant calls: 0 differ, correctly.
-      - [ ] T4. The tests and the gates of the test project with the rule and
+      - [x] T4. The tests and the gates of the test project with the rule and
             its check (the tests, the 55 edit cases, the hazard chain, the
-            file of changes on the small project in two passes).
+            file of changes on the small project in two passes). Done after
+            each of T2a, T2b and T2d: 196 tests; the cases (43 applied, 12
+            refused) and the hazard chain with the check and with no check;
+            the file of changes on the small project in two passes, and on
+            the medium project after T2a.
       - [ ] T5. The numbers and the documents (the architecture document, the
-            status file).
+            status file). The documents are written (CompilerServer.jl, the
+            commit after `181a4f3`). Open: the time of the file of changes on
+            projectured from a first image, which waits for 26 GB of free
+            memory.
       Rules of this step (mine):
       - Projectured runs with its fix for Julia 1.15 (below). No file of it
         changes; the edits of T3 live in a worktree that goes away.
