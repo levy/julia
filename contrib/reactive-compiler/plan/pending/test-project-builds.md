@@ -1989,25 +1989,187 @@ Each measure runs on the generated project, for stock and for our build, in
       - Decision point (the owner decides): after the measure, which results
         go into the store.
 
-- [ ] **SP. The measure on projectured** (the owner, 2026-11-24: "Yes, try
-      projectured, as a measure only"). Its parts, fixed before the work:
-      - [ ] P1. The Julia of CompilerServer.jl (1.15-DEV, the branch
+- [x] **SP. The measure on projectured** (the owner, 2026-11-24: "Yes, try
+      projectured, as a measure only"). Done 2026-11-24; the two faults of
+      CompilerServer.jl that it found and that are small are fixed in
+      `20f5677`. Its parts, fixed before the work:
+      - [x] P1. The Julia of CompilerServer.jl (1.15-DEV, the branch
             `pr-linked-products`) loads projectured: a worktree of projectured
             at `main` with a depot of its own; the resolve, the stock package
             files, the load of the package of the binary (`ProjecturedBuild`),
             one run of its workload. Each package that does not load, with its
-            error.
-      - [ ] P2. The package files after one edit of the body of a function low
+            error. Measured 2026-11-24 on `main` 18d82a469:
+            - The resolve passes with no network: only the versions of the
+              standard libraries change. 339 packages, each with its source.
+            - The stock package files of the binary package and of all that it
+              loads: 149 files, 263 s wall with 5 writers on 7 cores, 8.0 GB
+              peak of the job, 579 MB. No package fails.
+            - The load from the package files: 5.0 to 6.2 s, 194 modules, 1.0
+              GB resident.
+            - The recorded calls of the binary package: 600 of 4,555 do not
+              resolve. This is no matter of the new Julia: on stock Julia
+              1.13.1, 596 do not resolve. The list is old on `main`.
+            - **The workload of the binary did not run.** Its process passed
+              21 GB and did not end (stopped by the cap in three runs). On
+              stock Julia 1.13.1 the same workload ends in 244 s with a peak
+              of 2,051 MiB. The live bytes of the heap grow from 0.4 GB to 6.9
+              GB between 80 s and 200 s.
+            - The cause: on Julia 1.15-DEV, `Type{T}` is no `DataType` (it is
+              a `Core.TypeEq`). Six functions of projectured read the types of
+              a method table by the test `argument isa DataType` for a
+              `Type{T}` argument of a signature, and each answers an empty
+              list: `collect_backend_types`,
+              `collect_graphics_projection_types`,
+              `_collect_session_explorer_entry_types`,
+              `compute_loaded_settings_types`,
+              `_collect_syntax_projection_types`, `collect_pivot_cell_views`.
+              With no syntax projection and no graphics projection in the
+              tables, each document takes the generic way.
+            - The check of the cause, with no change of a file: a process that
+              defines the six functions again with the test `Base.isType`
+              (which holds on both versions). They answer 3, 32, 1, 7, 11 and
+              6 types, and the workload ends in 231 s with a peak of 2,537
+              MiB, with no failure.
+            - The kernel tests on Julia 1.15-DEV: 5,262 pass, 3 fail, 2
+              errors, 5 broken, in 71 s. The 5 that do not pass are the tests
+              of `collect_backend_types` and of the supervised runs.
+            - So projectured needs a port to Julia 1.15 before a binary of it
+              is of use: these six tests at least. A whole run of its test
+              suites on the new Julia is not done.
+      - [x] P2. The package files after one edit of the body of a function low
             in the load order: stock against the writers with parts. Wall
-            time, CPU time, peak memory, new parts.
-      - [ ] P3. The executable `projectured`: the first build (the normal
+            time, CPU time, peak memory, new parts. Measured 2026-11-24, one
+            writer at a time on 4 cores, while the machine ran other work
+            (load average 12 to 17):
+            - The binary package loads 149 packages. 34 are packages of the
+              repository; the writer with parts wrote each of them with no
+              failure. The 115 others take 63 s with the stock writer.
+            - The first build of the 34: stock 410 s wall, 735 s CPU, largest
+              writer 7,315 MiB. With parts 616 s wall, 921 s CPU, 6,779 MiB;
+              41,931 new parts, and 7,030 that an earlier package made.
+            - The edit: the body of `set_clock_time!` of the kernel. 33 of the
+              34 package files are stale. Stock 395 s wall, 703 s CPU, 6,937
+              MiB. With parts 438 s wall, 387 s CPU, 6,567 MiB; 141 new parts,
+              48,813 from the store.
+            - So the parts save 45 % of the CPU time and no wall time: the
+              stock writer runs LLVM on several threads, and a writer with
+              parts does each other stage again (the load, the evaluation, the
+              recorded calls, the check of the records). The largest package
+              takes 110 s with parts against 131 s.
+            - In three packages the wall time with parts was far above the CPU
+              time (28 s against 11 s, 14 s against 2.5 s, 18 s against 1.7
+              s): about 44 s of a wait whose cause is not measured.
+            - The package files with parts load as the stock ones: 5.1 s for
+              the 194 modules of the binary package.
+            - For the scale: stock with 5 writers at the same time on 7 cores
+              writes all 149 files in 263 s.
+      - [x] P3. The executable `projectured`: the first build (the normal
             build with parts, then the loaded process and its first image),
             then one edit by the file of changes. Wall time and peak memory of
             each stage; the candidates of the trial and how many the edit
-            reaches; the binary against its sources.
-      - [ ] P4. The report: each number beside the one of the merged branch
+            reaches; the binary against its sources. Measured 2026-11-24 on 6
+            to 7 cores, while the machine ran other work (load average 11 to
+            20). The application is a package of the measure that loads the
+            package of the binary and calls the command of the application.
+            - The normal build with parts (`create_app_with_parts`): 2,025 s
+              in two passes, 2,591 s CPU, the largest process 13,971 MiB. The
+              stock build of the same application (PackageCompiler, one pass):
+              1,007 s, 1,525 s CPU, 16,204 MiB, image 805 MB.
+              75,238 new parts in the first pass, none in the second. The
+              image has 834 MB, the app folder 1.6 GB, the store 1.9 GB. The
+              executable runs: 0.86 to 0.93 s for a command with a wrong
+              option.
+            - The walk of the tracked sources: 924 files, 263,644 lines, 38
+              packages, 1.3 s, no warning.
+            - The loaded process, first try: it stopped after 13 s. A package
+              that is not tracked (HTTP) had no package file for the flags of
+              the process, so Julia loaded it from its source, and an image
+              build runs no `__init__`: the library of MbedTLS was not ready.
+              The stock build makes those package files first. With that step
+              in the script of the measure (113 files, 41 s) the process
+              passes. `changes_base!` has no such step: the test project has
+              no such package.
+            - The loaded process: 1,394 s. The load of the tracked packages
+              from their sources 72 s; the first prepare 1,255 s for 148,683
+              functions (the parts of the normal build do not serve it); the
+              save in a fork 64 s. Resident 11.5 GB, and 25.7 GB at the peak
+              of the job with the fork. The link 14 s. The first image has
+              1,015 MB. The executable with it: 1.21 to 1.45 s for the same
+              command.
+            - The file of changes as built, for the edit of the body of a
+              kernel function (`set_clock_time!`): the process takes 30.2 s
+              (the apply 27.5 s, peak resident 4.4 GB), and it answers "whole
+              image". Two causes, neither in the test project:
+              - The rule of the reach took each candidate: 2,520 of 2,565
+                compared, 24.5 s. The walk of the types of a signature counted
+                each `where` level as depth and stopped at 12, so a closure
+                with more captured variables had no name. Fixed (`reach.jl`,
+                with a test).
+              - The edited function has a docstring. The doc macro of Julia
+                makes a hidden global (`#1#val`) at each evaluation, in stock
+                Julia too. The selection takes it for a global variable with
+                a new declaration. Open: a decision.
+            - With those two points changed in the process only: the file is
+              written. The kernel edit: 46.0 s (the apply 41.8 s), 541 KB. An
+              edit of the message of the application command: 26.1 s (the
+              apply 22.6 s), 377 KB; the executable prints the edited message,
+              and a run takes 0.94 to 1.10 s. A new comment line (24 methods
+              move): 5.5 s (the apply 3.3 s), 10 KB.
+            - The rule of the reach gives no gain on projectured, also with
+              the fix: 2,502 of the 2,565 candidates are reached with each
+              edit, because the names that they read can reach a function
+              that looks a name up when it runs (`getfield`, `getproperty`,
+              `isdefined`, ...). The kernel reads fields with `getfield(x,
+              :name)`. One candidate costs 10 to 15 ms, as in the test
+              project. Open: a design.
+            - Two more kinds of items have no name that bounds their callers:
+              a `using` item holds the methods of the packages that its
+              evaluation loaded (3 methods of an extension), and one method of
+              `Base.convert` for a type of another package.
+            - A fault of the gate, found here: a process of the changes that
+              starts from a symbolic link of the image loads the file of
+              changes of the build before, because Julia names its image by
+              the real path. Two runs of the measure failed at the write for
+              this reason, and passed from the first image alone. The gate of
+              the test project had the same link; it uses a hard link now.
+      - [x] P4. The report: each number beside the one of the merged branch
             (whole build, rebuild, start) and of stock, each fault with its
             cause, and what is missing for a replacement.
+
+            | measure | the merged branch (its own plan, another day) | stock on Julia 1.15-DEV | CompilerServer.jl on Julia 1.15-DEV |
+            |---|---|---|---|
+            | the first build of the executable | 27 to 42 min, 26 to 28 GB | 17 min (1,007 s, CPU 1,525 s), 16.2 GB, image 805 MB | 34 min (the normal build, 14.0 GB) and then 24 min (the first image, 25.7 GB with the fork) |
+            | the executable after an edit of a function body | 9.0 s | the first build again | 26 to 46 s with two points changed in the process; as built the answer is "whole image" |
+            | the executable after a new comment line | not measured | the first build again | 5.5 s |
+            | the package files after an edit of a kernel function body, one writer at a time | none of its own | 395 s, CPU 703 s | 438 s, CPU 387 s |
+
+            - The start of the program was not measured in the way of the
+              merged branch (60 ms). A run of the executable with a wrong
+              option, which starts the process two times, takes 0.86 to 1.45
+              s.
+            - What is missing for a replacement, the largest first:
+              1. Projectured on Julia 1.15: the six tests of P1, and a run of
+                 its test suites there.
+              2. The trial at this size: 2,565 candidates at 10 to 15 ms. The
+                 rule of the reach must bound them on real code (a read of a
+                 field with a literal name is no lookup of a name; names with
+                 a scope), or one candidate must cost far less.
+              3. The hidden global of a docstring: each edit of a documented
+                 definition answers "whole image" now.
+              4. The command for the whole image when the file can not carry
+                 an edit (the goal that a build does not refuse). By the
+                 numbers of the loaded process, the save and the link of one
+                 image of projectured take 78 s.
+              5. The first build: 58 minutes in two stages that do the same
+                 work two times (75,238 parts, then 148,683 functions again;
+                 stock needs 17 minutes for its one image),
+                 and the package files of the packages that are not tracked.
+              6. The package files in seconds: not built. The parts save CPU
+                 time and no wall time.
+              7. The builder of projectured (the recorded calls, the
+                 stand-ins, the bundle, the launcher) is not joined to it.
+              8. The memory: 11.5 GB for the loaded process, 25.7 GB with its
+                 fork, 4 to 6 GB for a process of the changes.
       Rules of the measure (mine):
       - Nothing of projectured changes. The work runs in a worktree of its
         own, with a depot of its own under `/var/tmp`; both go away at the
@@ -2019,6 +2181,20 @@ Each measure runs on the generated project, for stock and for our build, in
       - Each build is a bounded job. A build that needs more memory than the
         machine has free is reported and not forced.
       - The second large application is not part of the measure.
+      What the measure left (2026-11-24): the worktree and its folders under
+      `/var/tmp` are removed. No file of projectured changed. The logs of the
+      runs are in the scratchpad of the session, not in a repository.
+      Open after this step, for a decision of the owner (my order):
+      1. The trial on real code: the lookup rule of the reach, or the cost of
+         one candidate.
+      2. The hidden global of a docstring in the selection of a file of
+         changes.
+      3. The command that writes the whole image by itself when the file can
+         not carry an edit.
+      4. The package files of the packages that are not tracked, as a step of
+         `changes_base!`.
+      5. The first prepare of the loaded process takes the parts of the
+         normal build.
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
