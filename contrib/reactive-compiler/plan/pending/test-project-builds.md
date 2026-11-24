@@ -2301,12 +2301,28 @@ Each measure runs on the generated project, for stock and for our build, in
               in the interpreter (before: 33). The 190 tests pass, and the
               gates of the 55 edit cases, of the hazard chain and of the file
               of changes (medium, two passes) pass.
-            - T2b. The print of an expansion is a plain hash with the made
-              names numbered.
+            - T2b. The print of an expansion is one hash for each expression
+              (`rc_code_print`); a made name prints with no digits, as in
+              `rc_print`. Done 2026-11-24, CompilerServer.jl `a0736f7`.
             - T2c. The trial works in several copies, each on a part of the
-              candidates, where the order of the load allows it.
+              candidates, where the order of the load allows it. Open. A
+              candidate that differs in one copy is a change that the
+              candidates of the other copies do not see, so the trial must
+              then run again with that change.
             - T2d. The value of a call at the top level of an expansion is
-              compared (the gap above).
+              compared (the gap above): the value of a constant or of a global
+              that holds a call, and a call (`rc_expansion_calls!`); a block
+              with a condition or a loop is not. Done 2026-11-24,
+              CompilerServer.jl `181a4f3`, 196 tests. No fixture of the gates
+              has such an expansion: its check on real edits is T3.
+            - Not measured on projectured after these parts: the first image
+              needs about 26 GB for one hour, and the machine did not have
+              that room on 2026-11-24 (other sessions held 24 to 28 GB). A
+              run in a loaded process with no image shows no gain, because
+              the copy interprets the print there (39 s, as before).
+            - Open, by the numbers of the measured parts: the walks of the
+              statements (70 candidates of projectured, each a run of its
+              own), and the expansions themselves (2 s for one pass).
       - [ ] T3. The check on projectured: a fixed list of 12 real edits (the
             body of a function in the kernel, in the platform and in a domain;
             a function that many call; a field of a struct; a constant; the
