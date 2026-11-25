@@ -2680,26 +2680,94 @@ Each measure runs on the generated project, for stock and for our build, in
       one time, after the image is linked, and writes it into the base folder.
       The trial of each edit reads it. Nothing stays in memory between edits.
       The parts, fixed before the work:
-      - [ ] K1. A result is the same number in each process from one image.
+      - [x] K1. A result is the same number in each process from one image.
             Today a print numbers a module, a type name and a method in the
             order in which the process sees them first (`rc_identity`). An
             object of the image gets its place in the image as its number; an
             object that the process made keeps a number of the process.
-      - [ ] K2. The results process and the file of the results: a process
+            Done 2026-11-25 (CompilerServer.jl `074d40c`). Facts:
+            - The place is the distance of the object from the module `Core`
+              in the system image (`rc_image_place`), as an odd number; a
+              number of the process is even. Julia master gives both reads
+              (`jl_object_in_image`, `jl_external_blob_index`): no Julia
+              change.
+            - An object of a package image has no such place (another
+              mapping in each process); it keeps a number of the process. A
+              process of the changes has one image, so each object of the
+              project has a place.
+            - Each other part of a print was the same in each process before:
+              names by their text, numbers by their bits, a `Dict` by a sum.
+            - A test starts two processes that see the objects in another
+              order: the prints are equal.
+      - [x] K2. The results process and the file of the results: a process
             from the image settles each `eval` statement, computes the
             results of each candidate as the first half of a trial does, and
             writes them with a key for each form (its file, its module, its
             expression with its lines). The command runs it after each first
             image and after each whole image. A failure of it stops no build.
-      - [ ] K3. The trial takes a result of the file in place of its first
+            Done 2026-11-25 (`074d40c`: `rc_results!`, `rc_image_results`,
+            `changes_results`, `executable_results!`). Facts:
+            - The first half of a trial is one function now
+              (`rc_first_half!`); the results process calls it for each
+              candidate with no change, in a copy of the process, as a trial
+              does. The file is `results.txt` in the base folder, with the id
+              of the image in its first line.
+            - The key is a hash of the file, the module path, what the trial
+              compares of the form (its expansion, its initializer, a
+              statement), and the parsed expression with the lines counted
+              from its first line. Lines above a form do not change its key;
+              a new line inside it does. Two forms of one key in one file
+              have no key: only the place tells them apart.
+            - The results process reads the copies of the sources of the
+              image, not the files of now: an edit can come while the build
+              runs.
+      - [x] K3. The trial takes a result of the file in place of its first
             half, for each form whose key the file holds; it computes the
             others as today (a form with a new place, a generated function).
             An option of the process of the changes computes each result too
             and reports each one that differs from the file; the gates run
             with it.
-      - [ ] K4. The tests and the gates (the file of changes on the medium
+            Done 2026-11-25 (`074d40c`: `RC_STORED`, `RC_STORED_CHECK`, the
+            option `--check-stored`, `check_stored` of `executable_build`).
+            Facts:
+            - The state of the results: the results process runs each
+              statement one time before the prints, as a trial does for the
+              statements that the edit can reach. A trial that takes results
+              runs each statement that the edit left as it is, so its copy
+              has the state of the results.
+            - A generated function has no stored result: its part of the
+              trial needs the specializations of the process.
+            - A result that depends on the process (its id, the time, a
+              random number) differs between the two processes. The trial
+              then takes the form as one that differs, at each edit. The
+              check reports such a form ("STORED MISS"). Not built: a store
+              that keeps only a result on which two processes agree; the
+              measure on projectured decides whether it is necessary.
+      - [x] K4. The tests and the gates (the file of changes on the medium
             project, the chain of the command), with the numbers of the test
             project.
+            Done 2026-11-25. The 236 tests pass (16 new: the place of an
+            object, two processes, the key of a form, the file of another
+            image, and a trial that takes results: with the check, with no
+            results, and with a wrong result that the check reports). The
+            gate of the file of changes passes on the medium project in three
+            passes of 14 cases: each candidate with both checks (no stored
+            result differs); the rule with the results; the rule with no
+            results. The gate of the command passes its 14 builds with both
+            checks, and each first image and each whole image has its
+            results. Numbers of the medium project (433 candidates, 325
+            results; the other 108 are generated functions; 6 cores of a
+            machine with other work):
+            - The results process: 0.6 to 0.9 s, of which the evaluations
+              0.4 to 0.5 s.
+            - The first half of the trial of "a file with a new name" (289
+              candidates compared, 217 from the file): 0.01 s with the file,
+              0.25 s with no file. Each other edit of the gate reaches 0 to
+              7 candidates, and its first half takes 0.00 to 0.03 s in both
+              ways: the rule of the reach leaves nothing to gain there.
+            - The command: the first build 248.0 s (243.6 s before), a whole
+              image 64.8 to 66.5 s, a file of changes 1.3 to 1.6 s: as
+              before.
       - [ ] K5. The measure on projectured: the four calls of step SE again,
             and one call with the check of the stored results.
       - [ ] K6. The probe of way 3: what stock Julia gives for a record of
