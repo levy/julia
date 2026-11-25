@@ -3041,11 +3041,42 @@ Each measure runs on the generated project, for stock and for our build, in
               a new definition; such a method touches nothing.
             - A record that can not be read spares no candidate, and the
               build goes on.
-      - [ ] U4. The tests (a form that ran the changed function; a form
+      - [x] U4. The tests (a form that ran the changed function; a form
             that did not; a callee that compiled code holds; a new method
             that takes a call over; a reflection call; a name that a form
             asks for) and the two gates on the medium project with the
             three checks.
+            Done 2026-11-25 (`28a8053`). Facts:
+            - The 243 tests pass (7 new). The test of the record runs nine
+              forms against functions of Base, which is a program of the
+              image of a test process: a call of image code that calls
+              `splitdir` with no dispatch, a dynamic call, a name that the
+              module does not bind, the names of a module, `hasmethod`, a
+              `->` of the form itself, a method that the image does not
+              hold (the form is open), and a comprehension (the shared
+              entry). Three edits follow: a new method that takes a call, a
+              new name, and the method that image code calls with no
+              dispatch (only the mark of Julia tells). The spared forms after
+              each edit are the expected ones.
+            - The gate of the file of changes passes on the medium project
+              in four passes of 15 cases (a new case: the body of a macro):
+              each candidate with the three checks; the rules; the rule of
+              the record with its check; no results. No spared candidate
+              differs. Each of the 325 forms with a result has a record, and
+              none is open, the same in each run.
+            - The pass that compares each candidate shows the record: a body
+              edit of a function that no form runs spares 325 of 325; the
+              body of a macro spares 322 (2 entries touched); a new function
+              spares 73 (the shared entry: 252 forms hold it).
+            - The gate of the command passes its 14 builds on the small
+              project with the three checks; each first image and each whole
+              image has its record.
+            - Found on the way (three runs of the gate): a form with a
+              comprehension was open for inference (201 of 325); the query
+              of a constructor has the type `TypeEgal{T}`; and the count of
+              open forms changed from run to run (3 to 9), because the
+              record did not hold the instance whose code runs. The design
+              points above hold the corrections.
       - [ ] U5. The measure on projectured: the count of open forms by
             reason, the size of the file, the time of the results process,
             and the five calls of K5 (one with the three checks).
