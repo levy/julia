@@ -2916,10 +2916,13 @@ Each measure runs on the generated project, for stock and for our build, in
         - a module: it has another count of names;
         - the type of a function: a method that a change defined or removed
           is a method of such a function.
-      - **A difference ends the rule.** After the first candidate that
-        differs, and after a change that is no method definition, the trial
-        goes on as today (the rule of the reach alone): what such an
-        evaluation writes into the program has no record.
+      - **A change of another kind ends the rule.** After the evaluation of
+        a change that is no definition of a method or of a macro, after a
+        statement that differs, and for a removal of another thing, the
+        trial goes on as today (the rule of the reach alone): what such an
+        evaluation writes into the program has no record. A candidate that
+        differs is a change of the queue; when it is a method, the rule
+        holds.
       - **The check** (`--check-record`): the trial evaluates each spared
         candidate too and reports each one that differs ("RECORD MISS").
         The gates run with it.
@@ -2931,8 +2934,35 @@ Each measure runs on the generated project, for stock and for our build, in
       reflection.
 
       The parts, fixed before the work:
-      - [ ] U1. The Julia change and its test in the Julia tree; the build
+      - [x] U1. The Julia change and its test in the Julia tree; the build
             of Julia.
+            Done 2026-11-25: Julia `4adf502729` on `pr-linked-products` (90
+            lines in `src/`, 99 lines of its test `test/use_record.jl`; not
+            pushed). Facts:
+            - The function is `jl_set_use_record(holder)`. The holder is a
+              `Vector{Any}` whose first element is the storage of an
+              `IdDict`; its owner keeps it alive.
+            - The places of the test: the end of the slow path of the lookup
+              of a call (`jl_lookup_generic_slow`), `invoke`
+              (`jl_gf_invoke_by_method`), a compiled top-level thunk
+              (`jl_invoke_oneshot`), a read of a global by the interpreter
+              (2 places), `getglobal`, `jl_boundp` (both `isdefined`
+              builtins), `jl_module_names`, and the queries of the method
+              table (`jl_matching_methods`, `_gf_invoke_lookup`,
+              `jl_method_lookup_by_tt`, `applicable`).
+            - The fast path of a dynamic call has no new instruction. A set
+              of a holder empties the call-site cache, and a call site of
+              the interpreter passes its own cache by while a holder is set
+              (one more test of a flag there).
+            - The compiler removes a call with no effect whose value nothing
+              reads (`isdefined`, `hasmethod`, `applicable`): such a call
+              gives no record, and it needs none.
+            - Only the runtime library changed: `make -C src` takes 1 m 36 s
+              (2 cores), and the system image and the compiled package files
+              stay valid.
+            - The test sets of Julia near the change pass: `use_record`,
+              `interpreter`, `reflection`, `compile_apart`, `worlds` (932
+              checks).
       - [ ] U2. The record in the results process: the windows around the
             evaluation of each candidate, the entries, the open forms, the
             file `record.txt` (`src/record.jl`).
