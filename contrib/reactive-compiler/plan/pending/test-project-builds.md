@@ -2680,32 +2680,32 @@ Each measure runs on the generated project, for stock and for our build, in
       one time, after the image is linked, and writes it into the base folder.
       The trial of each edit reads it. Nothing stays in memory between edits.
       The parts, fixed before the work:
-      - [ ] S1. A result is the same number in each process from one image.
+      - [ ] K1. A result is the same number in each process from one image.
             Today a print numbers a module, a type name and a method in the
             order in which the process sees them first (`rc_identity`). An
             object of the image gets its place in the image as its number; an
             object that the process made keeps a number of the process.
-      - [ ] S2. The results process and the file of the results: a process
+      - [ ] K2. The results process and the file of the results: a process
             from the image settles each `eval` statement, computes the
             results of each candidate as the first half of a trial does, and
             writes them with a key for each form (its file, its module, its
             expression with its lines). The command runs it after each first
             image and after each whole image. A failure of it stops no build.
-      - [ ] S3. The trial takes a result of the file in place of its first
+      - [ ] K3. The trial takes a result of the file in place of its first
             half, for each form whose key the file holds; it computes the
             others as today (a form with a new place, a generated function).
             An option of the process of the changes computes each result too
             and reports each one that differs from the file; the gates run
             with it.
-      - [ ] S4. The tests and the gates (the file of changes on the medium
+      - [ ] K4. The tests and the gates (the file of changes on the medium
             project, the chain of the command), with the numbers of the test
             project.
-      - [ ] S5. The measure on projectured: the four calls of step SE again,
+      - [ ] K5. The measure on projectured: the four calls of step SE again,
             and one call with the check of the stored results.
-      - [ ] S6. The probe of way 3: what stock Julia gives for a record of
+      - [ ] K6. The probe of way 3: what stock Julia gives for a record of
             the functions that the evaluation of a form ran, what it does not
             give, and what a Julia change would be. No Julia change is built.
-      - [ ] S7. The documents and the numbers.
+      - [ ] K7. The documents and the numbers.
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
