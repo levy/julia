@@ -3030,7 +3030,8 @@ Each measure runs on the generated project, for stock and for our build, in
             - The test sets of Julia near the change pass: `use_record`,
               `interpreter`, `reflection`, `compile_apart`, `worlds` (932
               checks, before the amendments; the test `use_record` passed
-              again after each one, 30 checks at the end).
+              again after each one). With the final commit the five sets
+              pass again: 936 checks.
       - [x] U2. The record in the results process: the windows around the
             evaluation of each candidate, the entries, the open forms, the
             file `record.txt` (`src/record.jl`).
