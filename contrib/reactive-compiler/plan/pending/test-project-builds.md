@@ -3002,11 +3002,45 @@ Each measure runs on the generated project, for stock and for our build, in
               `interpreter`, `reflection`, `compile_apart`, `worlds` (932
               checks, before the amendments; the test `use_record` passed
               again after each one, 29 checks at the end).
-      - [ ] U2. The record in the results process: the windows around the
+      - [x] U2. The record in the results process: the windows around the
             evaluation of each candidate, the entries, the open forms, the
             file `record.txt` (`src/record.jl`).
-      - [ ] U3. The trial spares a candidate by its record, and the check
+            Done 2026-11-25 (CompilerServer.jl `28a8053`: `RcRecorder`,
+            `rc_record_start!`, `rc_recorded_uses`, `rc_use_entries!`,
+            `rc_record_report!`, `changes_results`). Facts:
+            - The window of a form is the evaluation of its expansion and of
+              its initializer (`rc_candidate_start`). The print of a result
+              calls no method of the program, so it has no window.
+            - The entry letters: `I` a method instance of the image, `M` a
+              method (the instance was made by the process), `B` a binding,
+              `N` a binding by module and name, `E` a module whose names
+              code listed, `F` the type of a function whose methods a query
+              read, `C` a type whose constructors a query read, `U` the
+              shared entry of inference.
+            - Julia names the type of a call of a type `T` in a dispatch
+              tuple `TypeEgal{T}` (this Julia), not `Type{T}`: a query of the
+              constructors of `T` came with that type.
+            - A method, a closure type and a binding that the evaluation
+              itself made are parts of the form: they get no entry.
+            - The file has one line for each entry and one line for each
+              form; an open form has the reason and a text of the object
+              that opened it.
+      - [x] U3. The trial spares a candidate by its record, and the check
             option reports a spared candidate that differs.
+            Done 2026-11-25 (`28a8053`: `RcSparing`, `rc_trial_sparing`,
+            `rc_touch_methods!`, `rc_touch_changed!`, `rc_is_spared!`; the
+            option `--check-record`, `check_record` of `executable_build`).
+            Facts:
+            - The trial evaluates the changes in the load order, and the
+              candidates between them. After each change it touches the
+              entries: by the signature of each method that the change
+              defined or replaced, and by what the program shows (code with
+              an end, a binding with another partition, a module with
+              another count of names). A candidate is judged at its place.
+            - The method filter keeps a method of the same code in place of
+              a new definition; such a method touches nothing.
+            - A record that can not be read spares no candidate, and the
+              build goes on.
       - [ ] U4. The tests (a form that ran the changed function; a form
             that did not; a callee that compiled code holds; a new method
             that takes a call over; a reflection call; a name that a form
