@@ -2660,7 +2660,7 @@ Each measure runs on the generated project, for stock and for our build, in
       refusal). The new command is a function; whether it takes the place
       of that front is a decision.
 
-- [ ] **SS. The trial keeps the results of the image** (the owner,
+- [x] **SS. The trial keeps the results of the image** (the owner,
       2026-11-25, on three ways to make a small edit faster: "builld the
       first, test the third, the second I'm not sure about, keeping 4GB
       resident is too much."). The three ways, as I named them to the owner:
@@ -2768,12 +2768,91 @@ Each measure runs on the generated project, for stock and for our build, in
             - The command: the first build 248.0 s (243.6 s before), a whole
               image 64.8 to 66.5 s, a file of changes 1.3 to 1.6 s: as
               before.
-      - [ ] K5. The measure on projectured: the four calls of step SE again,
+      - [x] K5. The measure on projectured: the four calls of step SE again,
             and one call with the check of the stored results.
-      - [ ] K6. The probe of way 3: what stock Julia gives for a record of
+            Done 2026-11-25 (run of 14:02 to 15:03, CompilerServer.jl
+            `074d40c`): five calls of the command, each in a process of its
+            own, with `-O3 -g1` and 6 image threads, in a job of 7 cores with
+            a cap of 29 GB on a machine with other work (load average 3 to
+            4). The time is the wall time of the command; the memory is the
+            largest resident size of one process of the command.
+
+            | sources | way | time | memory | before (E5) |
+            |---|---|---|---|---|
+            | no first build | first | 2,679.3 s: the normal build 1,678.3 s, the loaded process 974.3 s, the link 11.9 s, the results process 13.6 s | 16.3 GB | 2,768.6 s |
+            | a new body of `set_clock_time!` | changes | 17.9 s: the process of the changes 16.8 s (the apply 14.7 s, of which the trial 12.4 s: the first half 0.9 s, the second half 11.0 s) | 2.7 GB | 31.5 s, 4.0 GB |
+            | the same edit again, with the check of the stored results | changes | 29.5 s (the trial 24.8 s: each result computed too) | 4.0 GB | |
+            | a new global variable and a function that reads it | whole | 910.5 s: the process of the changes 16.0 s, the loaded process 866.0 s, the link 13.1 s, the results process 14.4 s | 16.1 GB | 937.2 s |
+            | a new body of the kernel function again | changes | 18.1 s | 2.7 GB | 32.0 s |
+
+            Facts:
+            - The results process takes 13.1 s after the first image and 13.9
+              s after the whole image (the evaluations 11.5 and 12.3 s). The
+              file holds a result for each of the 2,565 candidates, in 106
+              KB.
+            - No stored result differs: the check computed each of the 2,468
+              results that the trial took, with 0 reports. So no result of
+              projectured depends on the process. The store that keeps only
+              a result on which two processes agree (K3) is not necessary,
+              and I did not build it.
+            - A small edit takes 18 s in place of 32 s. The first half of the
+              trial takes 0.9 s in place of 11.9 s; what is left there is the
+              run of the statements and the copy of the process.
+            - The second half of the trial is the largest part that is left:
+              11.0 of the 17.9 s. The other 6 s are the start from the image,
+              the read of the 924 files (1.3 s), the apply and the write of
+              the file of changes.
+            - Each call took the expected way, and the executable starts
+              after each (0.8 to 1.0 s for a run that answers a wrong
+              option).
+            - The memory of the job (each process, and the file cache that
+              the kernel counts for it) reached its cap of 29 GB with no
+              kill.
+      - [x] K6. The probe of way 3: what stock Julia gives for a record of
             the functions that the evaluation of a form ran, what it does not
             give, and what a Julia change would be. No Julia change is built.
-      - [ ] K7. The documents and the numbers.
+            Done 2026-11-25 (scripts of the session, no code in
+            CompilerServer.jl; the facts are in `docs/architecture.md`, "A
+            record of what a form ran"). Facts, stock Julia 1.15-DEV:
+            - Compiled code lists what it calls with no dispatch, the choices
+              of the compiler and its globals (`CodeInstance.edges`), and
+              Julia marks it invalid after a redefinition, also through
+              callers. This part of a record is complete with no change.
+            - A dynamic call has no record for each form. The dispatch trace
+              (`jl_force_trace_dispatch_enable`) marks a callee only on the
+              slow path of the lookup; a call that the call-site cache serves
+              gets no mark (0 of 1,002 calls at a warm call site).
+            - A macro call of the runtime gets no mark
+              (`jl_invoke_julia_macro` looks up with `for_call = 0`), and a
+              global that the interpreter reads has no record.
+            - The union over all candidates can be measured in one process,
+              as a lower bound. Medium test project: 216 of 5,239 tracked
+              methods. Projectured: 947 of 52,921 tracked methods (1.8 %),
+              425 of them by a dynamic call; the evaluations take 13.2 s in
+              a process of 1.1 GB. One candidate alone reaches 0 to 123
+              tracked methods (5 candidates at equal distances in the list).
+            - `set_clock_time!` is outside the set. With a complete record,
+              the trial of that edit evaluates no candidate: the second half
+              (11.0 s) goes away, and the edit takes about 7 s (mine, from
+              the split of K5; not measured).
+            - A complete record needs a Julia change (a sketch, not built):
+              a switch that makes the lookup of a call pass the call-site
+              cache by, and that lists each method instance that a dynamic
+              call, an `invoke` or a macro call enters, and each global that
+              the interpreter reads. It needs the decision of the owner
+              (PD7).
+            - The other way to make the second half short is part T2c
+              (several copies of the process do it); it needs no Julia
+              change, and it does not remove the work.
+      - [x] K7. The documents and the numbers.
+            Done 2026-11-25 (CompilerServer.jl `97cb7ba`):
+            `docs/architecture.md` has the two blocks ("The trial takes the
+            results of the image", "A record of what a form ran") with the
+            numbers of the medium project and of projectured.
+
+      Open after this step, for the owner: whether the record of way 3 gets
+      its Julia change. No process stays between edits (way 2 is not
+      built).
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
