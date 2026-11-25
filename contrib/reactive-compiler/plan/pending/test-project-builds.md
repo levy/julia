@@ -2900,8 +2900,19 @@ Each measure runs on the generated project, for stock and for our build, in
         and its name.
       - **A form is open** (the trial evaluates it at each edit) when its
         record can not bound it: it ran code that the results process
-        compiled, type inference ran in its evaluation, it read a
-        docstring, or an entry has no place in the image.
+        compiled, it read a docstring, or it used a thing of the program
+        that has no place in the image.
+      - **Type inference at run time** (changed 2026-11-25, after the first
+        gate run: 201 of the 325 forms of the medium project were open for
+        it). A comprehension asks inference for its element type
+        (`Base._return_type` in `collect`), and the type of the result can
+        hold the answer. Inference reads the methods of each function that
+        the inferred code can call: those queries are entries of the
+        record. It also takes what an earlier inference of the process
+        found, so a form with inference depends on each query of the whole
+        results process. Such a form gets one shared entry, which is touched
+        when a query entry of any form is touched, and when a change defines
+        a function that had no method.
       - **The trial** spares a candidate (no evaluation; its result is the
         stored one) when all of these hold: the rule of the reach is not
         "whole"; each change that the trial evaluated before the candidate
@@ -2936,8 +2947,8 @@ Each measure runs on the generated project, for stock and for our build, in
       The parts, fixed before the work:
       - [x] U1. The Julia change and its test in the Julia tree; the build
             of Julia.
-            Done 2026-11-25: Julia `4adf502729` on `pr-linked-products` (90
-            lines in `src/`, 99 lines of its test `test/use_record.jl`; not
+            Done 2026-11-25: Julia `86e05daed1` on `pr-linked-products` (91
+            lines in `src/`, 102 lines of its test `test/use_record.jl`; not
             pushed). Facts:
             - The function is `jl_set_use_record(holder)`. The holder is a
               `Vector{Any}` whose first element is the storage of an
@@ -2948,8 +2959,13 @@ Each measure runs on the generated project, for stock and for our build, in
               (`jl_invoke_oneshot`), a read of a global by the interpreter
               (2 places), `getglobal`, `jl_boundp` (both `isdefined`
               builtins), `jl_module_names`, and the queries of the method
-              table (`jl_matching_methods`, `_gf_invoke_lookup`,
-              `jl_method_lookup_by_tt`, `applicable`).
+              table (`jl_matching_methods`, `jl_gf_invoke_lookup`,
+              `jl_gf_invoke_lookup_worlds`, `jl_method_lookup_by_tt`,
+              `applicable`). The first version had the test in
+              `_gf_invoke_lookup`, which the dispatch of a call uses too:
+              each call that missed the method cache recorded the type of
+              its function, and a record got too wide. The commit was
+              amended.
             - The fast path of a dynamic call has no new instruction. A set
               of a holder empties the call-site cache, and a call site of
               the interpreter passes its own cache by while a holder is set
@@ -2962,7 +2978,8 @@ Each measure runs on the generated project, for stock and for our build, in
               stay valid.
             - The test sets of Julia near the change pass: `use_record`,
               `interpreter`, `reflection`, `compile_apart`, `worlds` (932
-              checks).
+              checks, before the amendment; the test `use_record` passed
+              again after it, 27 checks).
       - [ ] U2. The record in the results process: the windows around the
             evaluation of each candidate, the entries, the open forms, the
             file `record.txt` (`src/record.jl`).
