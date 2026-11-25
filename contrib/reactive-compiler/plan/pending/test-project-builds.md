@@ -2852,7 +2852,106 @@ Each measure runs on the generated project, for stock and for our build, in
 
       Open after this step, for the owner: whether the record of way 3 gets
       its Julia change. No process stays between edits (way 2 is not
-      built).
+      built). Answered 2026-11-25: step SU.
+
+- [ ] **SU. The record of what a form used** (the owner, 2026-11-25, on
+      the question "Do I make the Julia change for the record?": "yes, make
+      the Julia change for the record"). The second half of the trial
+      evaluates each candidate that the rule of the reach can not leave out:
+      11.0 of the 17.9 s of a small edit of projectured. With a record of
+      what the evaluation of a candidate used in the program of the image,
+      the trial leaves out a candidate whose record holds nothing that the
+      edit changed.
+
+      The design (mine; the owner approved the Julia change, not each
+      point):
+      - **The Julia change** (change 26). While a process sets a holder
+        (`jl_set_use_record`), the runtime puts into its table each thing
+        that running code uses by a decision of the runtime:
+        - the method instance that the lookup of a call finds (a dynamic
+          call, a macro call, `invoke`), and a top-level thunk that the
+          runtime compiles;
+        - the binding that the interpreter reads, and the binding that
+          `getglobal` or `isdefinedglobal` finds by its name;
+        - the module whose names a call lists;
+        - the type of the function whose methods a reflection call reads
+          (`methods`, `hasmethod`, `which`, `applicable`).
+        The lookup of a call has no new test on its fast path: the set of
+        the holder clears the call-site cache, so the first call of each
+        site passes the slow path, where the test is. The call sites of the
+        interpreter pass their own cache by while a holder is set. The
+        table is the storage of an `IdDict` (`jl_eqtable_put`), so each
+        object is in it one time.
+      - **What compiled code calls with no dispatch needs no record.**
+        Julia marks compiled code invalid after a change of what it calls
+        or reads, also through callers (fact of K6). The process of the
+        changes has the code of the image with its back edges, so the trial
+        reads that mark (`max_world`) on the code of a recorded method
+        instance.
+      - **The results process makes the record.** It evaluates each
+        candidate with the holder set, and with the interpreter for a
+        method that has no compiled code (`compile_enabled` min, in its
+        copy), so such a method records its calls one by one. It writes a
+        file `record.txt` beside `results.txt`: a list of entries, and for
+        each form the entries of its evaluation. An entry names an object
+        of the image by its place (K1): a method instance, a method (for an
+        instance that the process made), a binding, a module, the type of a
+        function. A binding that the process made is named by its module
+        and its name.
+      - **A form is open** (the trial evaluates it at each edit) when its
+        record can not bound it: it ran code that the results process
+        compiled, type inference ran in its evaluation, it read a
+        docstring, or an entry has no place in the image.
+      - **The trial** spares a candidate (no evaluation; its result is the
+        stored one) when all of these hold: the rule of the reach is not
+        "whole"; each change that the trial evaluated before the candidate
+        is a method definition; no candidate differed before it; the
+        candidate has a stored result and a record that is not open; and no
+        entry of the record is touched. An entry is touched when:
+        - a method instance or a method: a method that a change defined or
+          removed has a signature that meets its types (`typeintersect`),
+          or code of the instance that was valid before the changes is
+          invalid now;
+        - a binding: its partition of before the changes has an end;
+        - a module: it has another count of names;
+        - the type of a function: a method that a change defined or removed
+          is a method of such a function.
+      - **A difference ends the rule.** After the first candidate that
+        differs, and after a change that is no method definition, the trial
+        goes on as today (the rule of the reach alone): what such an
+        evaluation writes into the program has no record.
+      - **The check** (`--check-record`): the trial evaluates each spared
+        candidate too and reports each one that differs ("RECORD MISS").
+        The gates run with it.
+
+      The limits (the record does not see them; the check guards them in
+      the gates): a callback that C code calls through a `@cfunction`
+      pointer; a value that the expansion of a macro of a changed method
+      writes into the program; the line of a method that a form reads by
+      reflection.
+
+      The parts, fixed before the work:
+      - [ ] U1. The Julia change and its test in the Julia tree; the build
+            of Julia.
+      - [ ] U2. The record in the results process: the windows around the
+            evaluation of each candidate, the entries, the open forms, the
+            file `record.txt` (`src/record.jl`).
+      - [ ] U3. The trial spares a candidate by its record, and the check
+            option reports a spared candidate that differs.
+      - [ ] U4. The tests (a form that ran the changed function; a form
+            that did not; a callee that compiled code holds; a new method
+            that takes a call over; a reflection call; a name that a form
+            asks for) and the two gates on the medium project with the
+            three checks.
+      - [ ] U5. The measure on projectured: the count of open forms by
+            reason, the size of the file, the time of the results process,
+            and the five calls of K5 (one with the three checks).
+            Decided before the measure: when more than 5 % of the forms of
+            projectured are open because they ran code that the results
+            process compiled, part U2 gets a walk over the static edges of
+            that code; else that walk is not built.
+      - [ ] U6. The documents and the numbers (`docs/julia-changes.md`,
+            `docs/architecture.md`, `STATUS.md`).
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
