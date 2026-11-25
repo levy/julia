@@ -2512,7 +2512,7 @@ Each measure runs on the generated project, for stock and for our build, in
         again (0.10 s on the medium project), as an edit of its constructors
         does: the apply evaluates the item again.
 
-- [ ] **SE. One command gives the executable** (the owner, 2026-11-24, to
+- [x] **SE. One command gives the executable** (the owner, 2026-11-24, to
       the question "Do I build that command next, so that one command always
       gives the executable and reports which way it took?": "yes"; and the
       goal of 2026-11-24 that a build does not refuse). Today the pieces are
@@ -2604,9 +2604,55 @@ Each measure runs on the generated project, for stock and for our build, in
             file of each package that has none for these flags. Only the read
             of the manifest has a test; the run on projectured (E5) is the
             first run of the process.
-      - [ ] E5. The documents and the numbers; a run of the command on
+      - [x] E5. The documents and the numbers; a run of the command on
             projectured (the first build, an edit that gives a file, an edit
             that gives the whole image).
+            Done 2026-11-25 (run of 00:46 to 01:49, CompilerServer.jl
+            `6311994`): four calls of the command, each in a process of its
+            own, with `-O3 -g1` and 6 image threads, in a job of 7 cores on a
+            machine with other work (load average 2.4 to 7.2). The time is
+            the wall time of the command; the memory is the largest resident
+            size of one process of the command.
+
+            | sources | way | time | memory |
+            |---|---|---|---|
+            | no first build | first | 2,768.6 s: the normal build 1,782.1 s, the loaded process 973.2 s (load 60.4 s, prepare 862.6 s, save 46.7 s), the link 12.2 s | 16.1 GB |
+            | a new body of a kernel function that has a docstring (`set_clock_time!`) | changes | 31.5 s: the process of the changes 31.4 s (the apply 28.2 s, of which the trial 25.9 s), the link of the file 0.02 s | 4.0 GB |
+            | a new global variable and a function that reads it, in the same file | whole | 937.2 s: the process of the changes 29.4 s (it answers "whole image"), the loaded process 887.4 s (load 59.9 s, prepare 775.6 s, save 49.0 s), the link 19.3 s | 16.1 GB |
+            | a new body of the kernel function again | changes | 32.0 s: the process of the changes 32.0 s, the link of the file 0.02 s | 4.0 GB |
+
+            Facts:
+            - Each call took the expected way, and none refused. The reason
+              of the whole image names the change: "a change that a file of
+              changes does not carry: C2 Clock.jl:135 measure_added_global".
+            - After the whole image, the next small edit gives a file of
+              changes again, in the same time as before it.
+            - A process with the image after the last call holds the edits of
+              the calls 2 to 4: the new function gives the value of the new
+              global variable (41), the body of `set_clock_time!` is that of
+              the last edit, and the function has one docstring with the line
+              of the sources.
+            - After each call the executable starts and answers a wrong
+              option in 0.9 to 1.2 s (wall time of one run).
+            - The whole image takes one third of the first build, and 53 % of
+              the normal build alone. Its cost is the prepare of the loaded
+              process (776 of the 937 s): a new process compiles each
+              function of the image again. A loaded process that stays would
+              compile only the new code; the command keeps none.
+            - A small edit takes 32 s, and 26 s of them are the trial of the
+              apply (2,468 of 2,565 candidates compared, in two halves: 11.9
+              s for the prints of before the edit, 13.4 s after it).
+            - The memory of the job (each process, and the file cache that
+              the kernel counts for it) reached 31.7 GB under a cap of 34 GB.
+            - The package files step (E4) made no file in these calls (0.3
+              s): the normal build of the first build makes them in its first
+              minute (156 files with no native code), and a process with
+              `--pkgimages=no` takes such a file for each optimization level.
+              The step works when the files are absent. A run of the step
+              alone with an empty depot, on 4 cores: 44.9 s, 117 files (of
+              the 157 packages that are not tracked, 10 are in the image of
+              Julia and 30 are standard libraries with a file in Julia
+              itself); a second run made none in 0.2 s.
       Mine, and open for the owner after this step: the command line. The
       verb `build` of `julia -m CompilerServer` still runs the front of the
       first plan (`src/driver.jl`: a server applies the edit, and stock
