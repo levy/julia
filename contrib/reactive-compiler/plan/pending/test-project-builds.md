@@ -3109,6 +3109,36 @@ Each measure runs on the generated project, for stock and for our build, in
             projectured are open because they ran code that the results
             process compiled, part U2 gets a walk over the static edges of
             that code; else that walk is not built.
+            The first measure, 2026-11-25 21:52 to 22:21 (CompilerServer.jl
+            `28a8053`, the record with no walk; a job of 6 cores with a cap
+            of 30 GB; wall times; the first build had the store of two
+            builds that failed):
+
+            | what | with the record | before (K5) |
+            |---|---|---|
+            | the first build | 1,673.9 s: the normal build 776.9 s, the loaded process 856.2 s, the link 12.5 s, the results process 27.4 s | 2,679.3 s (no store) |
+            | the results process | 26.8 s, of which the evaluations 24.4 s | 13.1 s, 11.5 s |
+            | the record | 2,565 forms; 1,816 with entries and 749 open; 16,282 entries (B 13,697, I 1,765, N 408, M 227, E 139, F 41, C 4, U 1); a form has 71 to 6,610 entries, 111 in the median; the file has 2.3 MB | |
+            | a small edit (a new body of `set_clock_time!`) | 13.5 s: the process of the changes 12.4 s (the apply 10.2 s, of which the trial 7.8 s: first half 0.9 s, second half 6.4 s) | 17.9 s (the trial 12.4 s, second half 11.0 s) |
+            | the candidates of that trial | 2,468 active, 1,720 spared, 748 evaluated; the rule takes 0.3 s | 2,468 evaluated |
+            | the largest process of that command | 2.0 GB | 2.7 GB |
+            | the same edit with the checks of the stored results and of the record | 30.5 s; 0 "STORED MISS", 0 "RECORD MISS" | 29.5 s |
+
+            Facts:
+            - The 749 open forms are open for one object, the method
+              instance `IOContext(::IOBuffer, ::IOStream)`, compiled when the
+              process started. By the rule above (29 % is more than 5 %) the
+              walk over the edges of such code is built (`c0657db`).
+            - A replay of the edit by hand in a process from the image
+              touched the query entry of `Core.kwcall`, the one function of
+              each call with keywords; the record now names the function of
+              the call.
+            - A first build of projectured needs a job cap of 29 GB or more:
+              with 25 GB and with 26 GB (also with 3 image threads) the
+              kernel stopped the fork that writes the image, after 45 and 31
+              minutes. With 29, 30 and 34 GB it passes.
+            - The measure with the walk waits for free memory (other
+              sessions hold 44 of the 48 GB of the job caps).
       - [ ] U6. The documents and the numbers (`docs/julia-changes.md`,
             `docs/architecture.md`, `STATUS.md`).
 
