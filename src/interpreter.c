@@ -226,6 +226,8 @@ static jl_value_t *do_invoke_modify(jl_value_t **args, size_t nargs, interpreter
 // get the global (throwing if null) in the current world
 jl_value_t *jl_eval_global_var(jl_module_t *m, jl_sym_t *e, size_t world)
 {
+    if (__unlikely(jl_atomic_load_relaxed(&jl_use_record_on)))
+        jl_record_use_slow((jl_value_t*)jl_get_module_binding(m, e, 1));
     jl_value_t *v = jl_get_global_value(m, e, world);
     if (v == NULL)
         jl_undefined_var_error(e, (jl_value_t*)m);
@@ -304,6 +306,7 @@ static NOINLINE jl_value_t *eval_value_full(jl_value_t *e, interpreter_state *s)
     }
     if (jl_is_globalref(e)) {
         size_t world = frame_world(s);
+        jl_record_use((jl_value_t*)((jl_globalref_t*)e)->binding);
         jl_value_t *v = jl_get_binding_value_if_newest(((jl_globalref_t*)e)->binding, world, 0);
         return v ? v : jl_eval_globalref((jl_globalref_t*)e, world);
     }

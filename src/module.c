@@ -1749,6 +1749,8 @@ JL_DLLEXPORT void jl_module_public(jl_module_t *from, jl_value_t **symbols, size
 
 JL_DLLEXPORT int jl_boundp(jl_module_t *m, jl_sym_t *var, int allow_import) // unlike most queries here, this is currently seq_cst
 {
+    if (__unlikely(jl_atomic_load_relaxed(&jl_use_record_on)))
+        jl_record_use_slow((jl_value_t*)jl_get_module_binding(m, var, 1));
     jl_binding_t *b = jl_get_module_binding(m, var, allow_import);
     if (!b)
         return 0;
@@ -2443,6 +2445,7 @@ static void append_exported_names(jl_array_t* a, jl_module_t *m, int all, size_t
 
 JL_DLLEXPORT jl_value_t *jl_module_names(jl_module_t *m, int all, int imported, int usings, size_t world) JL_CANSAFEPOINT
 {
+    jl_record_use((jl_value_t*)m);
     jl_array_t *a = jl_alloc_array_1d(jl_array_symbol_type, 0);
     JL_GC_PUSH1(&a);
     append_module_names(a, m, all, imported, usings, world);

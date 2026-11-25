@@ -1764,6 +1764,7 @@ JL_CALLABLE(jl_f_getglobal)
         jl_atomic_error("getglobal: module binding cannot be read non-atomically");
     // Resolve the leaf partition (issuing `getglobal`'s deprecation warning), then read it.
     jl_binding_t *b = jl_get_module_binding(mod, sym, 1);
+    jl_record_use((jl_value_t*)b);
     jl_binding_partition_t *bpart = jl_get_binding_leaf_partition_depwarn(b, jl_current_task->world_age);
     jl_value_t *v = getglobal_value(bpart, order);
     if (v == NULL)
@@ -2301,6 +2302,7 @@ JL_CALLABLE(jl_f_applicable)
 {
     JL_NARGSV(applicable, 1);
     size_t world = jl_current_task->world_age;
+    jl_record_use(jl_typeof(args[0]));
     return jl_apply_lookup(args, nargs, world) != NULL ? jl_true : jl_false;
 }
 

@@ -4216,6 +4216,7 @@ JL_DLLEXPORT jl_value_t *jl_method_lookup_by_tt(jl_tupletype_t *tt, size_t world
         assert(jl_is_mtable(_mt));
         mt = (jl_methtable_t*) _mt;
     }
+    jl_record_methods_use((jl_value_t*)tt);
     jl_methcache_t *mc = mt->cache;
     jl_method_instance_t *mi = jl_mt_assoc_by_type(mt, mc, tt, world);
     if (!mi)
@@ -4260,6 +4261,7 @@ JL_DLLEXPORT jl_value_t *jl_matching_methods(jl_tupletype_t *types, jl_value_t *
         return (jl_value_t*)jl_an_empty_vec_any;
     if (mt == jl_nothing)
         mt = (jl_value_t*)jl_method_table;
+    jl_record_methods_use((jl_value_t*)types);
     jl_methcache_t *mc = ((jl_methtable_t*)mt)->cache;
     return ml_matches((jl_methtable_t*)mt, mc, types, lim, include_ambiguous, 1, world, 1, min_valid, max_valid, ambig);
 }
@@ -5253,6 +5255,9 @@ static NOINLINE jl_value_t *_jl_invoke_compile(jl_value_t *F, jl_value_t **args,
     errno = last_errno;
     if (jl_options.malloc_log)
         jl_gc_sync_total_bytes(last_alloc); // discard allocation count from compilation
+    // The code that runs can be that of another method instance of the method (the one of
+    // its compilable signature): the record of uses names the instance whose code runs.
+    jl_record_use((jl_value_t*)jl_get_ci_mi(codeinst));
     jl_callptr_t invoke = jl_atomic_load_acquire(&codeinst->invoke);
     jl_value_t *res = invoke(F, args, nargs, codeinst);
     return verify_type(res);
@@ -5317,6 +5322,7 @@ jl_value_t *jl_invoke_oneshot(jl_value_t *F, jl_value_t **args, uint32_t nargs, 
 {
     size_t world = jl_current_task->world_age;
 
+    jl_record_use((jl_value_t*)mfunc);
     int64_t last_alloc = jl_options.malloc_log ? jl_gc_diff_total_bytes() : 0;
     int last_errno = errno;
 #ifdef _OS_WINDOWS_
@@ -5373,6 +5379,59 @@ STATIC_INLINE int sig_match_fast(jl_value_t *arg1t, jl_value_t **args, jl_value_
 
 _Atomic(jl_typemap_entry_t*) call_cache[N_CALL_CACHE] JL_GLOBALLY_ROOTED;
 static _Atomic(uint8_t) pick_which[N_CALL_CACHE];
+
+// The record of what running code uses by a decision of the runtime: the method
+// instance that the lookup of a call finds and the one whose code runs for a
+// method instance with no compiled code, the binding that a read finds by
+// its name, the module whose names a call lists, and the tuple type of a query
+// of the methods of a function (for `applicable`, the type of the function). Compiled code lists what it calls and reads with
+// no such decision (the edges of a code instance), so the two together are what
+// an evaluation depends on.
+//
+// The holder is a `Vector{Any}` whose first element is the storage of an
+// `IdDict` (a `Memory{Any}`): each used object is a key of it. Its owner keeps
+// it alive until it sets `nothing`.
+static jl_array_t *use_record JL_GLOBALLY_ROOTED;
+static jl_mutex_t use_record_lock;
+_Atomic(uint8_t) jl_use_record_on = 0;
+
+/**
+ * @brief Set the holder of the record of uses, or `nothing` for no record.
+ *
+ * The lookup of a call has its test for the record after the call-site cache,
+ * so a set of a holder empties that cache: each call site then passes the test
+ * one time for each method instance that it calls.
+ */
+JL_DLLEXPORT void jl_set_use_record(jl_value_t *holder)
+{
+    if (holder != jl_nothing) {
+        JL_TYPECHK(jl_set_use_record, array_any, holder);
+        if (jl_array_nrows(holder) < 1 || !jl_is_genericmemory(jl_array_ptr_ref(holder, 0)))
+            jl_error("jl_set_use_record: the first element of the holder must be a Memory{Any}");
+    }
+    JL_LOCK(&use_record_lock);
+    use_record = holder == jl_nothing ? NULL : (jl_array_t*)holder;
+    jl_atomic_store_release(&jl_use_record_on, use_record != NULL);
+    JL_UNLOCK(&use_record_lock);
+    if (holder != jl_nothing) {
+        for (int i = 0; i < N_CALL_CACHE; i++)
+            jl_atomic_store_relaxed(&call_cache[i], NULL);
+    }
+}
+
+void jl_record_use_slow(jl_value_t *used)
+{
+    JL_GC_PUSH1(&used);
+    JL_LOCK(&use_record_lock);
+    if (use_record != NULL) {
+        int inserted = 0;
+        jl_genericmemory_t *table = (jl_genericmemory_t*)jl_array_ptr_ref(use_record, 0);
+        table = jl_eqtable_put(table, used, jl_true, &inserted);
+        jl_array_ptr_set(use_record, 0, table);
+    }
+    JL_UNLOCK(&use_record_lock);
+    JL_GC_POP();
+}
 #ifdef JL_GF_PROFILE
 size_t ncalls;
 void call_cache_stats()
@@ -5484,6 +5543,8 @@ static NOINLINE jl_method_instance_t *jl_lookup_generic_slow(jl_value_t *F, jl_v
             record_dispatch_statement_on_first_dispatch(mfunc);
         }
     }
+    if (mfunc)
+        jl_record_use((jl_value_t*)mfunc);
     return mfunc;
 }
 
@@ -5602,6 +5663,10 @@ jl_value_t *jl_apply_generic_cached(jl_value_t *F, jl_value_t **args, uint32_t n
                                     jl_genericmemory_t *sites, size_t i, uint32_t callsite,
                                     size_t world)
 {
+    // With a record of uses, each call takes the lookup, which holds the test for it,
+    // and the site keeps what it holds.
+    if (__unlikely(jl_atomic_load_relaxed(&jl_use_record_on)))
+        return jl_apply_generic_site(F, args, nargs, callsite);
     _Atomic(jl_value_t*) *slot = &((_Atomic(jl_value_t*)*)jl_genericmemory_ptr_data(sites))[i];
     jl_svec_t *site = (jl_svec_t*)jl_atomic_load_acquire(slot);
     // (the interpreter keeps other things at a site, which are never a typemap entry)
@@ -5684,6 +5749,7 @@ JL_DLLEXPORT jl_value_t *jl_gf_invoke_lookup(jl_value_t *types, jl_value_t *mt, 
     size_t max_valid = ~(size_t)0;
     if (mt == jl_nothing)
         mt = (jl_value_t*)jl_method_table;
+    jl_record_methods_use(types);
     jl_method_match_t *matc = _gf_invoke_lookup(types, (jl_methtable_t*)mt, world, 1, &min_valid, &max_valid);
     if (matc == NULL)
         return jl_nothing;
@@ -5695,6 +5761,7 @@ JL_DLLEXPORT jl_value_t *jl_gf_invoke_lookup_worlds(jl_value_t *types, jl_value_
 {
     if (mt == jl_nothing)
         mt = (jl_value_t*)jl_method_table;
+    jl_record_methods_use(types);
     jl_method_match_t *matc = _gf_invoke_lookup(types, (jl_methtable_t*)mt, world, 1, min_world, max_world);
     if (matc == NULL)
         return jl_nothing;
@@ -5776,6 +5843,7 @@ jl_value_t *jl_gf_invoke_by_method(jl_method_t *method, jl_value_t *gf, jl_value
             record_dispatch_statement(mfunc);
         }
     }
+    jl_record_use((jl_value_t*)mfunc);
     size_t world = jl_current_task->world_age;
     return _jl_invoke(gf, args, nargs - 1, mfunc, world, TRIGGER_INVOKE);
 }

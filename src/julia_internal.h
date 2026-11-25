@@ -1881,6 +1881,23 @@ JL_DLLEXPORT void jl_force_trace_compile_timing_disable(void) JL_NOTSAFEPOINT;
 JL_DLLEXPORT void jl_force_trace_dispatch_enable(void);
 JL_DLLEXPORT void jl_force_trace_dispatch_disable(void);
 
+// The record of what running code uses by a decision of the runtime, while a
+// process has set a holder for it (`jl_set_use_record`)
+extern _Atomic(uint8_t) jl_use_record_on;
+JL_DLLEXPORT void jl_set_use_record(jl_value_t *holder) JL_CANSAFEPOINT;
+void jl_record_use_slow(jl_value_t *used) JL_CANSAFEPOINT;
+STATIC_INLINE void jl_record_use(jl_value_t *used) JL_CANSAFEPOINT
+{
+    if (__unlikely(jl_atomic_load_relaxed(&jl_use_record_on)))
+        jl_record_use_slow(used);
+}
+// The use of the methods of a function by a query: the record holds the tuple
+// type of the query, whose first parameter is the type of the function
+STATIC_INLINE void jl_record_methods_use(jl_value_t *types) JL_CANSAFEPOINT
+{
+    jl_record_use(types);
+}
+
 JL_DLLEXPORT void jl_tag_newly_inferred_enable(void);
 JL_DLLEXPORT void jl_tag_newly_inferred_disable(void);
 
