@@ -2925,6 +2925,28 @@ Each measure runs on the generated project, for stock and for our build, in
         the forms. A method instance that has valid code in the image (with
         machine code or only what inference found) needs no such entry: Julia
         marks that code invalid in the process of the changes.
+      - **The walk over the edges of compiled code** (added 2026-11-25
+        by the rule that part U5 fixed before the measure: 749 of the 2,565
+        forms of projectured were open, 29 %). Each of the 749 has a
+        docstring: its evaluation prints the warning "Replacing docs" of
+        Julia, and the log code of that warning (`IOContext(::IOBuffer,
+        ::IOStream)`) was compiled when the process started, by a warning of
+        an `__init__` function, before the record can start. The record of a
+        form that ran code that the process compiled now holds an entry for
+        each edge of that code (a callee, a binding, the signature of a call
+        with no one method), through each callee that the process inferred
+        too (`rc_code_entries`, with `ForwardToBackedgeIterator` of the
+        compiler: the edges are what Julia keeps back edges for). A callee
+        with valid code in the image ends the walk. When an edge has no
+        entry, code that is newer than the start of the record gives the
+        shared entry, and older code opens the form.
+      - **The function of a keyword query** (added 2026-11-25). Julia has
+        one function for each call with keywords (`Core.kwcall`), and the
+        function of the call is the third type of the signature. A query
+        entry by the type of the first one was touched when the code of any
+        keyword method ended. The Julia change now records the tuple type of
+        a query, and the record has entries for a keyword query by the
+        function of the call (`K`, `L`).
       - **The instance whose code runs.** For a method instance with no
         machine code, Julia can run the code of another instance of the
         method (the one of its compilable signature). The lookup of the call
@@ -2966,9 +2988,9 @@ Each measure runs on the generated project, for stock and for our build, in
       The parts, fixed before the work:
       - [x] U1. The Julia change and its test in the Julia tree; the build
             of Julia.
-            Done 2026-11-25: Julia `e211d6fc61` on `pr-linked-products` (95
-            lines in `src/`, 114 lines of its test `test/use_record.jl`; not
-            pushed; the commit was amended two times, for the two faults
+            Done 2026-11-25: Julia `6bc0bfa050` on `pr-linked-products` (92
+            lines in `src/`, 120 lines of its test `test/use_record.jl`; not
+            pushed; the commit was amended three times, for the points
             below). Facts:
             - The function is `jl_set_use_record(holder)`. The holder is a
               `Vector{Any}` whose first element is the storage of an
@@ -2988,6 +3010,9 @@ Each measure runs on the generated project, for stock and for our build, in
             - One more place came with the second amendment: the slow path
               of a call of a method instance with no compiled code
               (`_jl_invoke_compile`) records the instance whose code runs.
+            - The third amendment: a query of the methods of a function
+              records its tuple type, not only the type of the function, so
+              that a keyword query names the function of the call.
             - The fast path of a dynamic call has no new instruction. A set
               of a holder empties the call-site cache, and a call site of
               the interpreter passes its own cache by while a holder is set
@@ -3001,7 +3026,7 @@ Each measure runs on the generated project, for stock and for our build, in
             - The test sets of Julia near the change pass: `use_record`,
               `interpreter`, `reflection`, `compile_apart`, `worlds` (932
               checks, before the amendments; the test `use_record` passed
-              again after each one, 29 checks at the end).
+              again after each one, 30 checks at the end).
       - [x] U2. The record in the results process: the windows around the
             evaluation of each candidate, the entries, the open forms, the
             file `record.txt` (`src/record.jl`).
