@@ -2988,9 +2988,9 @@ Each measure runs on the generated project, for stock and for our build, in
       The parts, fixed before the work:
       - [x] U1. The Julia change and its test in the Julia tree; the build
             of Julia.
-            Done 2026-11-25: Julia `6bc0bfa050` on `pr-linked-products` (92
+            Done 2026-11-25: Julia `d7634dd080` on `pr-linked-products` (93
             lines in `src/`, 120 lines of its test `test/use_record.jl`; not
-            pushed; the commit was amended three times, for the points
+            pushed; the commit was amended four times, for the points
             below). Facts:
             - The function is `jl_set_use_record(holder)`. The holder is a
               `Vector{Any}` whose first element is the storage of an
@@ -3013,6 +3013,10 @@ Each measure runs on the generated project, for stock and for our build, in
             - The third amendment: a query of the methods of a function
               records its tuple type, not only the type of the function, so
               that a keyword query names the function of the call.
+            - The fourth amendment: while a holder is set, a call site of
+              the interpreter keeps what it holds and makes no new cache
+              object (found by the memory of the results process on
+              projectured).
             - The fast path of a dynamic call has no new instruction. A set
               of a holder empties the call-site cache, and a call site of
               the interpreter passes its own cache by while a holder is set
@@ -3139,8 +3143,59 @@ Each measure runs on the generated project, for stock and for our build, in
               minutes. With 29, 30 and 34 GB it passes.
             - The measure with the walk waits for free memory (other
               sessions hold 44 of the 48 GB of the job caps).
-      - [ ] U6. The documents and the numbers (`docs/julia-changes.md`,
+
+            The second measure, 2026-11-26 00:20 to 00:45 (CompilerServer.jl
+            `c0657db`, Julia `d7634dd080`). It has no new first build: no
+            29 GB were free (a session job of another session held 25 GB
+            with a bound of 12 hours). Each process started from the first
+            image of the first measure and loaded `src/record.jl` of now
+            into it before its work (the scripts `pu_hybrid_pre.jl` and
+            `pu_hybrid.sh` of the session); the process of the changes ran by
+            hand, as the command starts it, and wrote no file. The counts are
+            those of the code of now; the times are near those of a build
+            with it, and they are not from one. One thread, wall times:
+
+            | what | corrected record | first measure | before the record |
+            |---|---|---|---|
+            | the results process | 22.3 s (the evaluations 20.4 s), 2.6 GB resident | 26.8 s | 14.3 s, 2.5 GB |
+            | open forms of 2,565 | 0 | 749 | |
+            | the record | 16,816 entries (B 13,789; I 2,117; N 411; M 307; E 139; F 47; C 4; K 1; U 1), 555,650 uses, 3.3 MB | 16,282 entries, 2.3 MB | |
+            | a new body of `set_clock_time!`: the process of the changes | 6.3 to 7.0 s (the apply 4.5 to 4.7 s; the trial 2.0 s: first half 0.9 s, second half 0.5 s) | 12.4 s | 16.8 s |
+            | the candidates of that trial | 2,467 of 2,468 spared; 1 entry touched (the names of `ClockModule`, in 1 candidate) | 1,720 spared | 0 |
+            | a new body of `_is_method_signature` (1,187 forms hold its entry): the process of the changes | 15.6 s (the apply 14.0 s; the trial second half 10.0 s) | | |
+            | the candidates of that trial | 1,260 of 2,469 spared, 1,209 evaluated, 0 differ; 11 entries touched | | |
+            | each of the two edits with the checks of the stored results and of the record | 32 to 33 s; 0 "STORED MISS", 0 "RECORD MISS" | 30.5 s | 29.5 s |
+
+            Facts:
+            - With the walk and the keyword entries, no form of projectured
+              is open, and the results are those of the first build.
+            - The rule takes 0.5 s for one evaluated change.
+            - An edit of a function that no form uses leaves 1 candidate to
+              evaluate; the trial of such an edit goes from 12.4 s (step SS)
+              to 2.0 s. The process of the changes goes from 16.8 s to 6.3
+              to 7.0 s. What is left there: the apply with no trial (2.7 s:
+              the read of the 924 files 1.3 s, the scan of the method
+              instances), the first half of the trial (0.9 s: the run of the
+              statements), the compile of the changed code ("again", 0.5 to
+              0.9 s), and the start of the process.
+            - An edit of a function of the macros evaluates each form that
+              uses it: that is the work that the edit needs.
+            - One more fault showed: while a record was on, a call site of
+              the interpreter made a new cache object at each call, and a
+              copy of a process collects no garbage. The results process
+              took 11.2 GB and 28 s. Corrected in the Julia change (its
+              fourth amendment, `d7634dd080`): 2.6 GB and 22 s.
+            - Open: the calls of the command with a first image of the code
+              of now (the job `pu-first` waits for 29 GB of room). The whole
+              image and the edit after it were not run again; the gate of
+              the command covers that chain on the test project.
+      - [x] U6. The documents and the numbers (`docs/julia-changes.md`,
             `docs/architecture.md`, `STATUS.md`).
+            Done 2026-11-26 (CompilerServer.jl `a168b21`, `39ea8cf`): the
+            block "The trial spares a form by the record of what it used" of
+            `docs/architecture.md` with both measures, change 26 in
+            `docs/julia-changes.md`, and section 3h of `STATUS.md`.
+
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
