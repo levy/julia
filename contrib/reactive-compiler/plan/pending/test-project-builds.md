@@ -2899,8 +2899,9 @@ Each measure runs on the generated project, for stock and for our build, in
         function. A binding that the process made is named by its module
         and its name.
       - **A form is open** (the trial evaluates it at each edit) when its
-        record can not bound it: it ran code that the results process
-        compiled, it read a docstring, or it used a thing of the program
+        record can not bound it: it ran a top-level expression that Julia
+        compiled, it ran code that the process compiled before the record
+        started, it read a docstring, or it used a thing of the program
         that has no place in the image.
       - **Type inference at run time** (changed 2026-11-25, after the first
         gate run: 201 of the 325 forms of the medium project were open for
@@ -2913,6 +2914,24 @@ Each measure runs on the generated project, for stock and for our build, in
         results process. Such a form gets one shared entry, which is touched
         when a query entry of any form is touched, and when a change defines
         a function that had no method.
+      - **Code that the results process compiles** (changed 2026-11-25,
+        after the second gate run). A copy of a process compiles a function
+        that the interpreter can not run (a function with a `ccall`), with
+        inference of its own. The record of the form has no list of what
+        that code calls with no dispatch. But the inference of that code ran
+        in the results process, so its queries are in the record: a form
+        that ran such code gets the shared entry too. For that, the record is
+        on from the start of the results process to its end, also between
+        the forms. A method instance that has valid code in the image (with
+        machine code or only what inference found) needs no such entry: Julia
+        marks that code invalid in the process of the changes.
+      - **The instance whose code runs.** For a method instance with no
+        machine code, Julia can run the code of another instance of the
+        method (the one of its compilable signature). The lookup of the call
+        does not name that one, so the Julia change records it where the
+        runtime selects the code (`_jl_invoke_compile`). Found on the medium
+        project: 3 to 9 of 108 equal forms were open, another count in each
+        run.
       - **The trial** spares a candidate (no evaluation; its result is the
         stored one) when all of these hold: the rule of the reach is not
         "whole"; each change that the trial evaluated before the candidate
@@ -2947,9 +2966,10 @@ Each measure runs on the generated project, for stock and for our build, in
       The parts, fixed before the work:
       - [x] U1. The Julia change and its test in the Julia tree; the build
             of Julia.
-            Done 2026-11-25: Julia `86e05daed1` on `pr-linked-products` (91
-            lines in `src/`, 102 lines of its test `test/use_record.jl`; not
-            pushed). Facts:
+            Done 2026-11-25: Julia `e211d6fc61` on `pr-linked-products` (95
+            lines in `src/`, 114 lines of its test `test/use_record.jl`; not
+            pushed; the commit was amended two times, for the two faults
+            below). Facts:
             - The function is `jl_set_use_record(holder)`. The holder is a
               `Vector{Any}` whose first element is the storage of an
               `IdDict`; its owner keeps it alive.
@@ -2964,8 +2984,10 @@ Each measure runs on the generated project, for stock and for our build, in
               `applicable`). The first version had the test in
               `_gf_invoke_lookup`, which the dispatch of a call uses too:
               each call that missed the method cache recorded the type of
-              its function, and a record got too wide. The commit was
-              amended.
+              its function, and a record got too wide.
+            - One more place came with the second amendment: the slow path
+              of a call of a method instance with no compiled code
+              (`_jl_invoke_compile`) records the instance whose code runs.
             - The fast path of a dynamic call has no new instruction. A set
               of a holder empties the call-site cache, and a call site of
               the interpreter passes its own cache by while a holder is set
@@ -2978,8 +3000,8 @@ Each measure runs on the generated project, for stock and for our build, in
               stay valid.
             - The test sets of Julia near the change pass: `use_record`,
               `interpreter`, `reflection`, `compile_apart`, `worlds` (932
-              checks, before the amendment; the test `use_record` passed
-              again after it, 27 checks).
+              checks, before the amendments; the test `use_record` passed
+              again after each one, 29 checks at the end).
       - [ ] U2. The record in the results process: the windows around the
             evaluation of each candidate, the entries, the open forms, the
             file `record.txt` (`src/record.jl`).
