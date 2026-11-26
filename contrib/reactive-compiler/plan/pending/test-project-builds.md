@@ -3820,7 +3820,7 @@ Each measure runs on the generated project, for stock and for our build, in
       after their replacement.
 
       The parts:
-      - [ ] W1. The image writer of a process that starts from an image of
+      - [x] W1. The image writer of a process that starts from an image of
             its product (`src/image.jl`, `src/apart.jl`, `src/provider.jl`):
             the settings name the system image of the manifest; the pairs
             come from the image and the manifest (D3); the provider makes
@@ -3828,12 +3828,16 @@ Each measure runs on the generated project, for stock and for our build, in
             out of the image. Find why some parts do not hold when no
             source changed (42 on the small test project, the reason
             `:deep`), and repair it if it is a fault.
-      - [ ] W2. The process and the command (`src/executable.jl`): the entry
+            Done 2026-11-27 (CompilerServer.jl `18ef2c8`). The reason is
+            found and it is no fault of the check (the facts below); it has
+            no repair in this step.
+      - [x] W2. The process and the command (`src/executable.jl`): the entry
             of the process (the base folder is that of the image; the copy
             of the sources; the apply with the results and the record of
             the image; D5; compile again; the workload; the prepare; the
             save), the base folder of the new image (D9), the results
             process, the two fall-backs (D7), and the report.
+            Done 2026-11-27 (CompilerServer.jl `557fea3`).
       - [ ] W3. The gates. The gate of the command gets: a second whole
             image on top of the first one, a new module, a file of changes
             after each of them, the form of each whole image, and a
@@ -3848,6 +3852,63 @@ Each measure runs on the generated project, for stock and for our build, in
       - [ ] W5. The documents: `docs/architecture.md` (the table of the
             ways, the process from the image, its limits), `STATUS.md`, and
             `docs/julia-changes.md` only if a change of Julia comes.
+
+      Facts found in the work (2026-11-26 and 27; the code of W1 to W3 in
+      the worktree of the package):
+      - The names in the code: `image_resume!` (the pairs from the image and
+        the manifest), `APART_SYSTEM_IMAGE` (the system image that the
+        settings name), `changes_next_base!` (the copy of the sources, the
+        apply, the base folder of the next image), `executable_next_image!`
+        and `executable_next_main` (the command and its process; the work
+        folder `<app>.build/next-image`), the field `from_image` of the
+        answer of the command.
+      - The gate of the command on the small test project, first run with
+        the whole chain (6 cores, a machine with the jobs of another
+        session, wall time of the command in a process of its own):
+
+        | edit | the image comes from | time | before this step |
+        |---|---|---|---|
+        | a new global variable | the image of before | 26.7 s: the process 21.1 s (prepare 13.6 s, save 6.6 s), the link 4.2 s | 64.6 to 65.6 s |
+        | another value of it, on top of a file of changes | the image of before | 21.2 s: the process 15.9 s (prepare 8.9 s, save 6.0 s), the link 4.0 s | |
+        | a new module, on top of it | the image of before | 20.8 s: the process 15.6 s (prepare 8.1 s, save 6.8 s), the link 4.0 s | |
+        | a new signature of a C entry (the apply refuses it) | the sources | 71.6 s | 64.6 to 65.6 s |
+        | a base folder with no state (both processes fail) | the sources | 68.2 s | 64.6 to 65.6 s |
+
+        After each of the three images in a row, the executable gives the
+        output of its sources, the digest of the program of the image (each
+        method with its place and its code, each global) is that of a load
+        of its sources, and the next small edit gives a file of changes in
+        1.3 to 1.5 s. The process has about 0.9 GiB resident before the
+        save. One more such image in a job with 1 core takes 23.8 s (peak of
+        the job 3.5 GB). The first build of the gate needs a job cap above
+        9 GB (peak 10.5 to 11.9 GB with 6 image threads).
+      - The first image after a load of the sources makes 2,100 new parts
+        (36,330 parts before, 38,378 after), the second 196, the third 44.
+        The reason: the driver of Julia selects a specialization with no
+        machine code whose inferred source is absent, and the image keeps no
+        inferred source of a function that no code inlines. A loaded
+        process holds those sources, so it does not select them. The new
+        functions are functions of the program with their code; they cost
+        about 5 s once, and the later images take their parts.
+      - The parts that do not hold when no source changed (41 of 36,330;
+        the reason `:deep`, the identity of the code in depth): they are
+        functions of groups that call each other (25 of the lowering code of
+        Julia, 15 of its compiler, 3 others). A function of such a group
+        that has no part is inferred again in the process, and inference of
+        one member with the others in the cache can give another result
+        than the inference of the whole group. The identity in depth of its
+        callers then differs from their records. So the check is right, and
+        no wrong code comes: the writer infers and compiles those callers.
+        In the next build the callers have a source and get a new part, and
+        the other members fail in turn. The cost is the compilation of
+        about 41 functions in each such image.
+      - A remedy that I did not build (it is the knowledge of the producer,
+        carried by the manifest): the manifest names the version of the part
+        that the image took for each function. With a token that ties the
+        manifest to its image, a valid code instance of the image can take
+        that part with no check, as a loaded process takes the part of its
+        session. It also removes the check time of each part. It is for the
+        owner to decide after the measure of W4.
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
