@@ -3348,9 +3348,48 @@ Each measure runs on the generated project, for stock and for our build, in
         needs one, I stop and ask (PD7).
 
       Its parts, fixed before the work:
-      - [ ] N1. The file carries the changes of the id C3: `changes_carries`,
+      - [x] N1. The file carries the changes of the id C3: `changes_carries`,
             the list of the used modules in the selection, in the file and
             in the install.
+            Done 2026-11-26 (CompilerServer.jl `38a5508`). Facts and
+            decisions of the work (mine):
+            - The file has three new lists, not one. `USINGS`: the used
+              modules of a module that the image does not list. `SHOWN`:
+              each name that its module shows in another way (`:export`,
+              `:public`, `:none`). `SETTLED`: each name that the code of
+              the file reads through a used module.
+            - The process finds the first two by a compare of a look at
+              the modules of the program before the apply with a look
+              after it (`changes_look`, `ChangesLook`). Julia keeps the
+              export of a name in its binding partition and the public
+              mark in a flag of the binding, so a look at the partitions
+              does not find a `public` line of a name of the image.
+            - Why `SETTLED`: Julia computes the meaning of a name that a
+              module takes through a used module when code first asks for
+              it, and gives it the world of the newest `using` of the
+              module as its first world. In the program that is the world
+              of the install, and the stock check then refuses the code of
+              the file that reads the name (`binding_access_range`). The
+              install asks for each such name after its other work, and
+              gives the partition the world of the images, as it does for a
+              name with a new meaning. The names come from the sources of
+              the methods of the file and from the binding edges of its
+              code instances (`changes_settled`).
+            - A fault of before the step shows by the same case, and the
+              list corrects it: a new value of an exported constant that
+              another module reads through its used module gave code of
+              the file that the program did not accept. With the list left
+              out, the unit case "exported constant" fails, and only that
+              one of the seven.
+            - A `using` that gives its names on comes only from the macro
+              `Base.Experimental.@reexport`, a statement of another kind,
+              which a file does not carry: so the list holds no flag.
+            - The gate on the small test project, with the three checks:
+              the four cases of the probe, a body edit and the value of a
+              constant give a file in 0.58 to 1.03 s, the output of their
+              sources, no function compiled at the run, and the names of a
+              session from the sources. The tests of the package: 253 pass
+              (7 new cases of the small package).
       - [ ] N2. The trial: the rule of the reach does not take each
             candidate for an `export`, `using` or `import` line, and the
             rule of the record holds for them, with the new touch rule.
