@@ -3455,6 +3455,56 @@ Each measure runs on the generated project, for stock and for our build, in
             ..Module` line of a whole module that comes with a call of an
             exported name; a name that leaves an `export` line. Expected
             (my estimate): 7 to 9 s each, against 929 s.
+            The first run, 2026-11-26 11:19 to 12:36 (CompilerServer.jl
+            `fa7227d`; a job of 6 cores with a cap of 29 GB; the machine
+            had a load average of 4 to 42 from other work; wall times):
+
+            | call | way | time |
+            |---|---|---|
+            | no first build | first | 3,101.8 s: the normal build 1,846.3 s (no store), the loaded process 1,219.8 s (the prepare 1,098.1 s), the link 12.3 s, the results process 22.2 s |
+            | a new body of `set_clock_time!` | changes | 7.8 s; 2,467 of 2,468 candidates spared |
+            | a new exported function of `ClockModule`, a `using ..ClockModule: name` in `DeviceModule`, and a call there | whole | 1,289.8 s; "a change that a file of changes does not carry: D2 KernelModule.jl:15 other, D2 ProjecturedKernel.jl:56 other" |
+
+            Facts:
+            - projectured exports the names of its modules by statements:
+              `KernelModule` uses each module of the kernel and exports
+              each name that one exports, by a loop
+              (`Core.eval(@__MODULE__, Expr(:export, ...names(_m)...))`),
+              and the package module exports each name of `KernelModule`
+              by a second loop. 47 files of projectured hold such a
+              statement (each package, the platform, the umbrella
+              packages). The generated test project has none.
+            - A new export changes the result of those statements (the
+              trial prints the names that the module of a statement
+              shows): 2 candidates differ, the apply evaluates them again
+              (D2), and a file does not carry a statement that gives
+              another result. So a new export of projectured takes the
+              whole image, as before the step. The program is right: it
+              shows the name, and the new function gives its value.
+            - An export that LEAVES gave a fault that the step made
+              possible. The evaluation of such a statement again takes no
+              export back, so its prints of now are those of before, and
+              the trial sees no difference. The file then takes the name
+              out of the export line of its module, and the modules of
+              the statements keep it: the program differs from a load of
+              the edited sources. Before the step, each export change went
+              to the whole image, which is right. The apply of a loaded
+              process has the same fault for such a statement, also before
+              the step.
+            - The safe rule (mine, 2026-11-26): when a name leaves an
+              export line, the trial refuses the edit at the first
+              statement that can export it again: a statement whose record
+              holds a touched entry of the names of a module, and each
+              statement when no record tells. The command then writes the
+              whole image. Two new cases of the gate of the edit cases
+              hold it: `reexport_statement_name_left` (must be refused)
+              and `reexport_statement_name_came` (applied; the program
+              equals the load of its sources). The gate has 57 cases:
+              44 applied, 13 refused, no fault.
+            - The calls of the other two edits of this run are not valid:
+              after the whole image, the base of the build was the
+              sources of the first edit, so each one also removed the new
+              function of that edit, and the load average was 40.
       - [ ] N5. The documents: `docs/architecture.md` (the table of the
             ways, the limits of the file), `STATUS.md`, and
             `docs/julia-changes.md` only if a change of Julia comes.
