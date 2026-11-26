@@ -3748,6 +3748,107 @@ Each measure runs on the generated project, for stock and for our build, in
             `2901b9f` and the commit of the numbers of projectured). No
             change of Julia came.
 
+- [ ] **SW. The whole image from the image of before** (the owner,
+      2026-11-26, on "Do you agree with A: leave these statements on the slow
+      way, and make the whole image faster next?": "yes, I agree with A"; on
+      the place of what a build keeps for the next build: "Separate file is
+      better because it's not loaded when the binary is simply used"; and on
+      "Do I build the form with no file first, and add the table file later
+      only if the measure on projectured shows that the 17 to 25 s matter?":
+      "Yes"). The owner approved the build of this form before the parts
+      below were written. The parts W1 to W5 and the decisions D1 to D9 are
+      proposed by the assistant (2026-11-26).
+
+      The target: an edit that a file of changes can not carry, and that the
+      apply takes, gets its whole image from a process that starts from the
+      image of before. Today a new process loads the sources and infers each
+      function again: 929 s on projectured (the load 61 s, the prepare 754 s,
+      the save 58 s, the link 13 s, the results 21 s). The second probe gave
+      about 20 s against 69 s on the small test project. My estimate for
+      projectured is 125 to 140 s, not measured.
+
+      The design:
+      - D1. The process reads only what is on disk already: the image of
+        before, the store, and the manifest of the product in the store.
+        The image holds nothing of its writer, and no new file exists.
+        Rejected: the state of the writer in the image (the decision of the
+        owner), and a table file beside the image (later, only if the
+        measure of W4 shows that the check of the stored parts matters).
+      - D2. The manifest gives two facts: the system image that the names of
+        the parts were made with (the settings), and the names of the parts
+        of the image. Both are hints. The record of each part is checked
+        against the code of the process, as in each build. So a manifest
+        that is not that of the image costs time, and it gives no wrong
+        code.
+      - D3. A function of the image with machine code whose part the
+        manifest names is a pair with no source: the provider serves it when
+        its record holds. Each other function gets its source from
+        inference again, as in the loaded process. A pair with no source
+        whose record does not hold gets no new part in this build: the
+        writer infers and compiles it, and the next build makes its part.
+      - D4. The process applies the edit as the process of the changes does,
+        and it keeps no ledger. The program in its memory is then the
+        program of the sources of now, by the promise of the apply. A file
+        of changes rests on the same promise; the cases gate guards it.
+      - D5. The copy of the sources for the next base folder is made before
+        the apply. After the apply, the process compares each tracked file
+        with its copy; a difference ends the process with a reason.
+        Rejected: a copy after the apply (a source that changes between the
+        read of the apply and the copy gives a base folder that is not the
+        program).
+      - D6. The workload and the statements run again in the process, after
+        the code that the edit made invalid is compiled again: the image
+        holds the code that they compile, as the whole image from the
+        sources does. Rejected: no run (the image can miss code that only a
+        run finds).
+      - D7. The command never refuses. When the process of the changes
+        answers that the apply refused the edit, the command loads the
+        sources at once. When the process from the image fails for any
+        reason, the command loads the sources then. The line of the report
+        and the record of the builds name the form: from the image of
+        before, or from the sources.
+      - D8. No new option. `whole = true` takes the process from the image
+        first. `first = true` makes each product again from the sources.
+      - D9. The new base folder takes the place of the old one in an order
+        that fails safe: the link of the image of before goes first, so a
+        command that stops in the middle leaves a base folder with no
+        image, and the next build loads the sources.
+
+      Not in this plan: one process in place of two (the process of the
+      changes writes the whole image itself); a table file beside the
+      image; a limit for the methods that a chain of such images keeps
+      after their replacement.
+
+      The parts:
+      - [ ] W1. The image writer of a process that starts from an image of
+            its product (`src/image.jl`, `src/apart.jl`, `src/provider.jl`):
+            the settings name the system image of the manifest; the pairs
+            come from the image and the manifest (D3); the provider makes
+            no part from a pair with no source; the fork takes this state
+            out of the image. Find why some parts do not hold when no
+            source changed (42 on the small test project, the reason
+            `:deep`), and repair it if it is a fault.
+      - [ ] W2. The process and the command (`src/executable.jl`): the entry
+            of the process (the base folder is that of the image; the copy
+            of the sources; the apply with the results and the record of
+            the image; D5; compile again; the workload; the prepare; the
+            save), the base folder of the new image (D9), the results
+            process, the two fall-backs (D7), and the report.
+      - [ ] W3. The gates. The gate of the command gets: a second whole
+            image on top of the first one, a new module, a file of changes
+            after each of them, the form of each whole image, and a
+            compare of the digest of the program of each new image with a
+            load of its sources. The unit tests, the changes gate, the
+            cases gate and the two gates of the image writer pass.
+      - [ ] W4. The measure on projectured by the command: a first build,
+            then a new global variable, a body edit after it with the two
+            checks, a new export (the loop statements evaluate again), and
+            a body edit after it. Each time by step, the resident memory of
+            the process, the size of each image, a run of each executable.
+      - [ ] W5. The documents: `docs/architecture.md` (the table of the
+            ways, the process from the image, its limits), `STATUS.md`, and
+            `docs/julia-changes.md` only if a change of Julia comes.
+
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
         lines it reached.
