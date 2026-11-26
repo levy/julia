@@ -3261,8 +3261,9 @@ Each measure runs on the generated project, for stock and for our build, in
       want for an `export`, `using` or `import` edit: seconds, as for a
       function body (way 1), or about 100 s for each kind of edit (way 2)? My
       recommendation is way 1 first [...] Way 2 comes after it, for the kinds
-      that are left.": "Agreed"). PROPOSED 2026-11-26: the parts below wait
-      for the owner's approval; no code of the package is written before it.
+      that are left.": "Agreed"). The parts below, proposed 2026-11-26, are
+      approved: the owner, 2026-11-26, on "Do I build step SN as proposed?":
+      "Agreed".
 
       The facts of before the design:
       - The edits that go to the whole image today (929 s on projectured):
