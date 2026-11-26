@@ -3838,12 +3838,18 @@ Each measure runs on the generated project, for stock and for our build, in
             save), the base folder of the new image (D9), the results
             process, the two fall-backs (D7), and the report.
             Done 2026-11-27 (CompilerServer.jl `557fea3`).
-      - [ ] W3. The gates. The gate of the command gets: a second whole
+      - [x] W3. The gates. The gate of the command gets: a second whole
             image on top of the first one, a new module, a file of changes
             after each of them, the form of each whole image, and a
             compare of the digest of the program of each new image with a
             load of its sources. The unit tests, the changes gate, the
             cases gate and the two gates of the image writer pass.
+            Done 2026-11-27 (CompilerServer.jl `1617873`). The gate of the
+            command passes its 20 builds; 256 unit tests pass; the changes
+            gate on the small test project passes with the three checks and
+            with the rules alone; the cases gate passes (57 cases, 44
+            applied, 13 refused, no fault); the gate of the image of a
+            loaded process and the gate of a system image with parts pass.
       - [ ] W4. The measure on projectured by the command: a first build,
             then a new global variable, a body edit after it with the two
             checks, a new export (the loop statements evaluate again), and
