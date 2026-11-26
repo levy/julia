@@ -3390,10 +3390,38 @@ Each measure runs on the generated project, for stock and for our build, in
               sources, no function compiled at the run, and the names of a
               session from the sources. The tests of the package: 253 pass
               (7 new cases of the small package).
-      - [ ] N2. The trial: the rule of the reach does not take each
+      - [x] N2. The trial: the rule of the reach does not take each
             candidate for an `export`, `using` or `import` line, and the
             rule of the record holds for them, with the new touch rule.
-      - [ ] N3. The tests and the gates. The gate of the file of changes
+            Done 2026-11-26 (CompilerServer.jl `fa7227d`). Facts and
+            decisions of the work (mine):
+            - The rule of the reach: such a line touches the names of the
+              line, and for a `using` of a whole module the names that the
+              module shows now (`rc_reach_line_names`). When the program
+              does not hold that module, each candidate is reached.
+            - The rule of the record holds for the item kinds `:export` and
+              `:using`, and for a name that leaves in the ways `:exported`,
+              `:imported` and `:replaced`.
+            - An entry of a binding is touched when the meaning of the name
+              has an end, not when its partition has one: the partition of
+              now has another kind or another value (`rc_meaning_ended`).
+              Julia makes a new partition for an export that comes or
+              leaves, so the first form of the rule touched each form that
+              read a name whose export changes.
+            - The entry of the names of a module is touched by a print of
+              what a list of its names shows (`rc_names_print`): the count
+              of its names, each shown name, and the count of its used
+              modules. This is the "new touch rule" of the design, by a
+              look at the program and not by the module of the changed
+              line.
+            - One rule is new against the design: such a change touches the
+              shared entry of type inference (`U`). Inference reads the
+              meaning of a name with no entry. On projectured 16 forms hold
+              that entry; on the medium test project 252 of 325.
+            - Small test project: with the rules alone, each of the four
+              cases compares 1 candidate of 97 (before: 65, each one that
+              is active).
+      - [x] N3. The tests and the gates. The gate of the file of changes
             compares the exports, the used modules and the imports of each
             module of the program with those of a session from the sources,
             and it gets the four edit cases of the probe; a file of changes
@@ -3404,6 +3432,23 @@ Each measure runs on the generated project, for stock and for our build, in
             numbers of the harness stay. The gate of the command expects a
             file of changes for its `export` edit, and it keeps the new
             global variable for the whole image.
+            Done 2026-11-26 (CompilerServer.jl `38a5508`, `1c14e33`):
+            - The tests of the package: 253 pass. The seven new cases of
+              the small package: a used module that comes, an export and a
+              public name that come, an export and an import that leave, an
+              import with another name, and a new value of an exported
+              constant that another module reads through its used module.
+            - The gate of the file of changes, 20 cases: on the small test
+              project (97 candidates) and on the medium one (433
+              candidates, 325 with a record), each in one pass with the
+              three checks and one pass with the rules alone. No candidate
+              that a rule left out differs. On the medium project a name
+              case takes 0.76 to 1.69 s from the start of the process to
+              the linked file, with the rules alone.
+            - The gate of the command, 15 builds: an `export` takes the way
+              of a file of changes in 1.4 s (the whole image before: 64.6
+              to 65.6 s), and a `using` of a module on top of it takes 1.7
+              s; the program shows the export and uses the module.
       - [ ] N4. The measure on projectured, by the command, with the checks
             in one more call of each edit: a new exported function with a
             `using ..Module: name` and a call in another module; a `using
