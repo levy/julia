@@ -3254,6 +3254,126 @@ Each measure runs on the generated project, for stock and for our build, in
             `docs/julia-changes.md`, and section 3h of `STATUS.md`.
 
 
+- [ ] **SN. A file of changes carries `export`, `using` and `import`** (the
+      owner, 2026-11-26, on "Do I work next on the edit that needs the whole
+      image (929 s)? My recommendation is yes, and the first step is a design
+      with questions to you, not code.": "Yes"; and on "Which target do you
+      want for an `export`, `using` or `import` edit: seconds, as for a
+      function body (way 1), or about 100 s for each kind of edit (way 2)? My
+      recommendation is way 1 first [...] Way 2 comes after it, for the kinds
+      that are left.": "Agreed"). PROPOSED 2026-11-26: the parts below wait
+      for the owner's approval; no code of the package is written before it.
+
+      The facts of before the design:
+      - The edits that go to the whole image today (929 s on projectured):
+        `export`, `using`, `import`, a new module, a global variable, a
+        top-level statement with a state, and an edit that the apply
+        refuses. The measured case of the steps SE to SU is a global
+        variable.
+      - A count over the last 400 commits of projectured that change a Julia
+        file under `source/` (by the text lines of each commit, so it is
+        rough; a person builds many times for one commit):
+
+        | form of the edit | commits |
+        |---|---|
+        | a line of `export`, `using`, `import` or `module`, in all | 140 (35 %) |
+        | a name comes into an `export` line | 84 |
+        | a name comes into a `using M: name` or `import M: name` line | 58 |
+        | a name leaves an `export` line | 38 |
+        | a `using M` line of a whole module comes | 25 (32 lines) |
+        | a name leaves a `using M: name` or `import` line | 17 |
+        | a `module` line | 3 |
+        | a `using M` line of a whole module leaves | 0 |
+        | a global variable | 0 |
+
+      - The apply handles these edits (the id C3 of its catalog), in the
+        loaded process and in the process of the changes. It refuses three
+        forms: a `using` of a whole module that leaves (stock Julia can not
+        take it back), a name that leaves while a used module exports the
+        same name, and an import of a name that the module binds already.
+      - The file and its install hold a name with a new meaning of the kinds
+        constant, `using M: name` and `import` (the list `NAMES`, with the
+        visibility of the name), and a name or an export that left (the list
+        `REMOVALS`). Only `changes_carries` sends each C3 change to the whole
+        image.
+      - The probe of 2026-11-26 (a scratch worktree of the package at
+        `16f0807` in which `changes_carries` takes C3; the changes gate on
+        the small test project with the three checks; the patch and the log
+        are in the scratchpad of the session, `cs/ex_probe.patch` and
+        `cs/results/ex-probe.log`; the worktree is removed):
+
+        | edit | the file | the executable | the names of the program against a session from the sources |
+        |---|---|---|---|
+        | a new exported function in the low package, a `using GenLow: name` and a call in the package above | written, 1.29 s | the output of its sources; compiles nothing at the run | equal |
+        | the same with a `using GenLow` of the whole module | written, 0.95 s | the same | DIFFER: the module of the program does not use `GenLow` |
+        | a new function, an `import GenLow: name`, a new method by the short name, and calls | written, 0.97 s | the same | equal |
+        | an `export` of a function of the image | written, 0.57 s | the same | equal |
+
+        So one part of the file is missing: the used modules of a module.
+        The code of the file is right in that case too, because the file
+        holds the name with its meaning.
+      - In each of the four cases the trial compared each candidate ("reach:
+        each candidate, because part3.jl:108 export is no definition and no
+        plain statement"), and the rule of the record did not run: it holds
+        only for a definition of a method or of a macro, and not with a
+        reach of each candidate. On projectured that is the trial of before
+        the record: a small edit took 17.9 s then, and 6.8 s with the record.
+      - The probe did not run: a name that leaves an `export` line or an
+        import, `public`, `import M` of a whole module, and a name with `as`.
+
+      The design (mine; approved with the step):
+      - The used modules of a module are data of the file, as the names are:
+        a list of the entries that the image does not hold, each with its
+        module, the used module and its flags. The install adds them before
+        it gives the names their meaning, and it gives the partitions that
+        Julia computes again for them the world of the images, as it does
+        for a name.
+      - The trial keeps both rules for an `export` and for a `using` or
+        `import` line, and for a name that leaves by such a line. What such
+        an evaluation writes into the program is the meaning of names:
+        Julia ends the partition of each binding whose meaning changes
+        (`jl_module_using`, `jl_module_public`), and the record of a form
+        holds each binding that its evaluation looked up, also a name that
+        its module did not bind. One touch rule is new: the entry of the
+        names of a module (`E`) is touched when the exports or the used
+        modules of that module change. The check of the record guards the
+        rule in the gates.
+      - What stays on the whole image: the three forms that the apply
+        refuses, a `using` or `import` of a package that the image does not
+        hold (its project file changes, so it is a first build), a new
+        module, a global variable, and a statement with a state. They are
+        the work of way 2.
+      - No change of Julia is expected. If the install of a used module
+        needs one, I stop and ask (PD7).
+
+      Its parts, fixed before the work:
+      - [ ] N1. The file carries the changes of the id C3: `changes_carries`,
+            the list of the used modules in the selection, in the file and
+            in the install.
+      - [ ] N2. The trial: the rule of the reach does not take each
+            candidate for an `export`, `using` or `import` line, and the
+            rule of the record holds for them, with the new touch rule.
+      - [ ] N3. The tests and the gates. The gate of the file of changes
+            compares the exports, the used modules and the imports of each
+            module of the program with those of a session from the sources,
+            and it gets the four edit cases of the probe; a file of changes
+            is the expected answer for them. The forms that need an export
+            or an import in the first image (a name that leaves, `public`,
+            `as`) are cases of the test of the small package
+            (`test/packages/ChangesApp`), so the generated project and the
+            numbers of the harness stay. The gate of the command expects a
+            file of changes for its `export` edit, and it keeps the new
+            global variable for the whole image.
+      - [ ] N4. The measure on projectured, by the command, with the checks
+            in one more call of each edit: a new exported function with a
+            `using ..Module: name` and a call in another module; a `using
+            ..Module` line of a whole module that comes with a call of an
+            exported name; a name that leaves an `export` line. Expected
+            (my estimate): 7 to 9 s each, against 929 s.
+      - [ ] N5. The documents: `docs/architecture.md` (the table of the
+            ways, the limits of the file), `STATUS.md`, and
+            `docs/julia-changes.md` only if a change of Julia comes.
+
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
         lines it reached.
