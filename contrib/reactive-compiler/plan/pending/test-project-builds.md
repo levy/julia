@@ -3672,6 +3672,22 @@ Each measure runs on the generated project, for stock and for our build, in
             - Each whole image of this way holds what its process held:
               also the methods that an edit replaced. The image grows with
               each one (1.7 to 1.9 MB here), until a first build.
+
+            The first decision of the owner for that design, 2026-11-26. I
+            asked where the table of the writer is saved: inside the image
+            file of the executable (the probe; 34 MB more on the small test
+            project), or in a file of its own beside it. The owner:
+            "Separate file is better because it's not loaded when the binary
+            is simply used".
+            - So the image of the executable holds no data that only a
+              build uses.
+            - What the table holds, by the code (`apart_choose_parts`): a
+              function of the stock system image gets no part, so the image
+              writer compiles it from its source; each other function has a
+              part in the store, under a name that a process computes from
+              the function (`apart_part_name`). So the rows of the table
+              with a part can be made again from the image and the store,
+              and only the rows with a source hold what is nowhere on disk.
       - [x] N5. The documents: `docs/architecture.md` (the table of the
             ways, the limits of the file), `STATUS.md`, and
             `docs/julia-changes.md` only if a change of Julia comes.
