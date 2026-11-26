@@ -3591,6 +3591,66 @@ Each measure runs on the generated project, for stock and for our build, in
               of this step.
             - The next work is the whole image (way 2 of the question of
               2026-11-26), with a design by questions first.
+
+            Facts for that design: a probe of 2026-11-26 (a scratch worktree
+            of the package at `0d7a414`, removed; the patch, the two scripts
+            and the log are in the scratchpad of the session:
+            `cs/wp_probe.patch`, `cs/whole_probe.jl`, `cs/whole_probe_run.jl`,
+            `cs/results/wp-probe-3.log`). The small test project, 6 cores, a
+            machine with a load average of 24 to 34; wall times.
+            - The idea: the first image keeps what its writer knew (the
+              pairs of code instance and source of the driver, and the
+              parts of the session of the provider). A process that starts
+              from the first image, in the output mode of an image build,
+              applies the sources of now, compiles again what is invalid,
+              prepares (`image_prepare!`), and its fork writes the image.
+            - First form: 73 to 82 s for the process, no gain. Only 17,006
+              of 74,208 pairs stayed, and the driver inferred 61,918
+              functions again. Cause: the name of a part holds the build id
+              of the system image of the process (`apart_settings`,
+              `system_image = Base.module_build_id(Base)`), and the first
+              image is a new system image: 0 of 36,811 parts of the session
+              had their name in the new process.
+            - Second form: the first image also keeps the build id of the
+              system image that its parts were made with, and a process
+              from the first image names its parts with it. Then each of
+              the 36,813 parts has its name, 74,186 to 74,213 pairs stay,
+              and:
+
+              | edit | the process | of that: the prepare | the save | the link | the image |
+              |---|---|---|---|---|---|
+              | no edit | 16.3 s | 5.2 s | 10.3 s | 6.5 s | 283.8 MB |
+              | the body of a leaf function | 20.3 s | 5.5 s | 13.6 s | 6.3 s | 285.6 MB |
+              | a new global variable | 18.4 s | 4.5 s | 12.9 s | 6.5 s | 285.5 MB |
+              | a new exported function, and a using of its module | 19.5 s | 5.7 s | 12.5 s | 6.5 s | 285.7 MB |
+
+              For each one the linked image gives the output of its
+              sources and compiles no function of the project at the run;
+              the new global variable has its value. The whole image of
+              today takes 64.6 to 65.6 s on a calmer machine (the loaded
+              process 59.8 to 60.7 s, the link 3.8 s); in this run the
+              first prepare of a loaded process alone took 62 to 112 s.
+            - The process has 650 to 700 MiB resident at the end of its
+              prepare (4.0 to 4.9 GiB when it inferred again).
+            - The first image with the kept state has 282.9 MB; the first
+              image of the gates has 248.7 MB (the same project, no kept
+              state): 34 MB more, 14 %.
+            - Each prepare of a process from the image finds about 4,600
+              "new functions" also with no edit (not looked at: the code of
+              the process itself, or of the world of the compiler).
+            - A fault to look at: in a process from the first image the
+              kept hash of the settings (`APART_SETTINGS_HASH[]`) is 0, not
+              `nothing` and not the hash of the loaded process, so
+              `apart_settings_hash` answers 0. The probe sets it to
+              `nothing` at the start of each prepare.
+            - What this way does not cover: an edit that the apply refuses
+              (an export that leaves with a statement that can export the
+              name again; the 12 other refused cases of the gate). The
+              process from the image can not apply it, so the image comes
+              from a load of the sources, as today.
+            - Each whole image of this way holds what its process held:
+              also the methods that an edit replaced. The image grows with
+              each one (1.7 to 1.9 MB here), until a first build.
       - [x] N5. The documents: `docs/architecture.md` (the table of the
             ways, the limits of the file), `STATUS.md`, and
             `docs/julia-changes.md` only if a change of Julia comes.
