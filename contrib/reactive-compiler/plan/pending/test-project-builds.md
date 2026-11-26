@@ -3505,9 +3505,73 @@ Each measure runs on the generated project, for stock and for our build, in
               after the whole image, the base of the build was the
               sources of the first edit, so each one also removed the new
               function of that edit, and the load average was 40.
-      - [ ] N5. The documents: `docs/architecture.md` (the table of the
+
+            The second run, 2026-11-26 13:12 to 15:52 (CompilerServer.jl
+            `8da3829`, with the safe rule; the same job shape; the load
+            average of the machine was 22 to 67 from other work, so each
+            time is high; wall times of the command):
+
+            | call | way | time |
+            |---|---|---|
+            | the first build, with the store | first | 3,390.4 s (load average 34 to 66) |
+            | a name that leaves the export line of `ClockModule`, and its reader names the module | whole | 2,031.0 s; "the apply refused the edit: C3 KernelModule.jl:15 other: a name leaves an export line, and this statement lists the names of a module" |
+            | on the base of that whole image (load average 22 to 38): a new body of `set_clock_time!` | changes | 10.2 s; 1 of 2,468 candidates evaluated |
+            | a `using ..ClockModule` of the whole module in `DeviceModule`, and a new function that calls an exported name | changes | 10.7 s; 15 of 2,468 candidates evaluated; the program uses the module, and the call gives its value |
+            | the same sources, with the checks of the stored results and of the record | changes | 43.7 s; no miss |
+            | a `using ..ClockModule: get_clock_time`, and a new function that calls it | changes | 12.4 s; the program was WRONG at this commit: the name was not in the module |
+            | an `import ..ClockModule: get_clock_time`, a new method by that name, and a call | changes | 12.6 s; the program gives the values; with the checks 63.0 s and no miss |
+
+            Facts:
+            - A `using` or `import` edit of projectured takes the way of a
+              file of changes, 0.5 to 2.4 s more than a body edit in the
+              same run. On a calmer machine a body edit takes 6.8 to 7.8 s.
+            - The refusal by the record works on projectured: the trial
+              stopped at the statement of `KernelModule`, whose record
+              holds the touched entry of the names of `ClockModule`. After
+              the whole image, the three modules do not export the name.
+            - Two faults of the file showed in this run, and no gate saw
+              them, because each gate case ran the name only in code of
+              the file, where the name is resolved at the build. Corrected
+              in `2147351`: (1) a name of a `using` line with names was not
+              in the file: no list of the names of a module holds such a
+              name without each exported name of each used module, so the
+              apply tells the session each `using` and `import` line that
+              it evaluates (`changes_record_imports!`). (2) A new method
+              that reads a name through a new used module, with no code in
+              the file, failed the stock check of a new method
+              (`scan_new_method!`): the settled names now hold each name of
+              the sources of the methods of the file, also one that no code
+              asked for. The tests of the small package have three cases
+              with a function that the program compiles (256 pass), the
+              gate of the file of changes has one more case (21) and calls
+              such a function of each name case in the program.
+            - The first calls of this run listed 7 changes for an edit of
+              one line. The cause is outside the package: the application
+              of the measure tracks three packages outside its worktree
+              (`ModelContextProtocol.jl`, `ClaudeCodeACP.jl`,
+              `AgentClientProtocol.jl`, 41 files), and another session
+              changed two files of one of them at 13:38, during the first
+              build. A measure must copy such a package first.
+            - The record of the statements of projectured that list names:
+              77 of the 2,565 forms hold an entry of the names of a
+              module. The statement of `KernelModule` holds 25 such
+              entries, 858 bindings, 96 method instances and 7 methods,
+              and none of these methods is a method of the project: the
+              statement ran only code of Julia.
+            - NOT run again: the `using M: name` edit on projectured after
+              the correction. It needs a new first build (about 28 minutes
+              on a quiet machine, 55 minutes in this run), because the
+              code of the package changed.
+
+            What the step did not reach: an `export` edit of projectured in
+            seconds. The cause is the statements that export the names that
+            they list. A decision of the owner is open (asked 2026-11-26).
+      - [x] N5. The documents: `docs/architecture.md` (the table of the
             ways, the limits of the file), `STATUS.md`, and
             `docs/julia-changes.md` only if a change of Julia comes.
+            Done 2026-11-26 (CompilerServer.jl `1c14e33`, `bdf22b6`,
+            `2901b9f` and the commit of the numbers of projectured). No
+            change of Julia came.
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
