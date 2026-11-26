@@ -3688,6 +3688,59 @@ Each measure runs on the generated project, for stock and for our build, in
               the function (`apart_part_name`). So the rows of the table
               with a part can be made again from the image and the store,
               and only the rows with a source hold what is nowhere on disk.
+
+            A second probe for that decision, 2026-11-26 (a scratch worktree
+            of the package at `8ff086d`, removed; `cs/wp_probe2.patch`,
+            `cs/whole_probe2.jl`, `cs/whole_probe_run.jl`,
+            `cs/results/wp-probe2.log` in the scratchpad of the session).
+            The small test project, 6 cores, a quiet machine (load average
+            3); wall times.
+            - The form: the image holds nothing of its writer, and no new
+              file exists. A process from the first image reads the
+              manifest of the product in the store: the build id of the
+              system image that the parts were made with (the settings of
+              the manifest hold it already), and the names of the parts.
+              It walks the code instances of the image that have machine
+              code (43,706), and each one whose part name is in the
+              manifest is a pair with no source (36,364 of the latest
+              world, 34,368 of the world of the compiler; 0.25 s). Then the
+              apply, the compile of the invalid code, the prepare and the
+              save, as in the first probe.
+            - The provider has no session, so it reads and checks the
+              record of each part (38,800 parts held; 42 to 65 do not hold
+              by the check of the code in depth, and the writer infers
+              those again). The functions of the stock system image get
+              their sources again in under 1 s (17,103 to 18,849 "sources
+              restored").
+
+              | edit | the process | of that: the prepare | of the prepare: the read and the check of the parts | the save | the link | the image |
+              |---|---|---|---|---|---|---|
+              | no edit | 15.5 s | 9.1 s | 7.2 s | 5.7 s | 3.8 s | 247.8 MB |
+              | the body of a leaf function | 16.7 s | 8.6 s | 6.6 s | 7.3 s | 3.8 s | 249.7 MB |
+              | a new global variable | 14.9 s | 8.3 s | 6.4 s | 5.8 s | 3.8 s | 249.7 MB |
+              | a new exported function, and a using of its module | 16.8 s | 8.5 s | 6.6 s | 7.4 s | 3.8 s | 249.7 MB |
+
+              In the same run the whole image of today takes 69.4 s (the
+              loaded process 65.6 s: the load 2.2 s, the first prepare 48.5
+              s, the save 11.0 s; the link 3.8 s). Each image of the probe
+              gives the output of its sources and compiles no function of
+              the project at the run; the new global variable has its
+              value. The process has 880 to 960 MiB resident at the end of
+              its prepare. The image does not grow: 247.8 to 249.7 MB
+              against 248.7 MB of the first image.
+            - Two changes of the package code were necessary in the probe,
+              beside the new process: in a process from the first image,
+              "a function of the stock system image" is a function of the
+              image with no part in the store (each function of the first
+              image has the flag of an image); and a pair with no source
+              stays when the store holds its part.
+            - The cost against the first probe is the read and the check of
+              each part: 6.4 to 7.2 s for 38,800 parts. The product of
+              projectured has 97,339 parts in its manifest: about 17 to 25
+              s there, if the time follows the count (my estimate).
+            - My estimate for projectured, not measured: the apply 5 to 19
+              s, the prepare 25 to 30 s, the save 58 s, the link 13 s, the
+              results process 21 s: 125 to 140 s, against 929 s.
       - [x] N5. The documents: `docs/architecture.md` (the table of the
             ways, the limits of the file), `STATUS.md`, and
             `docs/julia-changes.md` only if a change of Julia comes.
