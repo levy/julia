@@ -2854,7 +2854,7 @@ Each measure runs on the generated project, for stock and for our build, in
       its Julia change. No process stays between edits (way 2 is not
       built). Answered 2026-11-25: step SU.
 
-- [ ] **SU. The record of what a form used** (the owner, 2026-11-25, on
+- [x] **SU. The record of what a form used** (the owner, 2026-11-25, on
       the question "Do I make the Julia change for the record?": "yes, make
       the Julia change for the record"). The second half of the trial
       evaluates each candidate that the rule of the reach can not leave out:
@@ -3107,7 +3107,7 @@ Each measure runs on the generated project, for stock and for our build, in
               open forms changed from run to run (3 to 9), because the
               record did not hold the instance whose code runs. The design
               points above hold the corrections.
-      - [ ] U5. The measure on projectured: the count of open forms by
+      - [x] U5. The measure on projectured: the count of open forms by
             reason, the size of the file, the time of the results process,
             and the five calls of K5 (one with the three checks).
             Decided before the measure: when more than 5 % of the forms of
@@ -3212,9 +3212,40 @@ Each measure runs on the generated project, for stock and for our build, in
               of `_is_method_signature(::Expr)` is in 1,187 forms, the one
               of `build_cell_struct_field_type` in 1,121, and each function
               of the `@document` macro in about 660.
-            - Open: the edit of a function that forms use, the edit that
-              needs the whole image, and the small edit after it, by the
-              command (the job `pu-rest` waits for 29 GB of room).
+
+            The second part of the third measure, 2026-11-26 02:10 to 02:27,
+            by the command (the same job shape; each call starts from the
+            state that the call before it left):
+
+            | sources | way | time | memory (largest resident size of one process) | before the record (K5) |
+            |---|---|---|---|---|
+            | a new body of `_is_method_signature` (the macros of the cell structs call it) | changes | 15.9 s: the process of the changes 14.9 s (the apply 13.3 s; the trial 11.0 s: first half 0.8 s, second half 9.5 s) | 2.9 GB | |
+            | the same sources, with the checks of the stored results and of the record | changes | 32.7 s; 0 "STORED MISS", 0 "RECORD MISS" | 4.7 GB | |
+            | a new global variable and a function that reads it | whole | 929.0 s: the process of the changes 18.7 s, the loaded process 875.4 s (the load 60.6 s, the prepare 753.8 s, the save 58.0 s), the link 12.6 s, the results process 21.2 s | 16.1 GB | 910.5 s |
+            | a new body of `set_clock_time!` again | changes | 6.6 s: the process of the changes 5.5 s (the apply 3.9 s; the trial 1.7 s: second half 0.36 s) | 1.2 GB | 18.1 s |
+
+            Facts:
+            - The edit of `_is_method_signature`: 1,260 of 2,469 candidates
+              spared, 1,209 evaluated, 0 differ. 12 entries touched: the two
+              instances of the function (in 1,187 and 660 candidates), two
+              instances of a generator and two keyword methods whose code of
+              the image ended (660, 660, 651 and 534 candidates),
+              `set_cell_struct_source!` (40), and the entry of type inference
+              (16). The rule takes 0.45 s.
+            - The numbers of the command agree with those of the second
+              measure (15.6 s, 1,209 evaluated).
+            - For the edit that needs the whole image, the rule ends at the
+              new global variable ("which is no definition of a method"),
+              the trial spares none, and the process answers "whole image"
+              with the reason of the change. The record of the whole image
+              has 2,565 forms and 0 open, and its results process takes 20.7
+              s.
+            - After the whole image the small edit gives a file of changes
+              again: 2,467 of 2,468 candidates spared.
+            - After each call the executable starts and answers a wrong
+              option in 0.8 to 1.0 s, with exit code 0.
+            - Both jobs reached the cap of 29.0 GB at the write of the
+              image, with no kill.
       - [x] U6. The documents and the numbers (`docs/julia-changes.md`,
             `docs/architecture.md`, `STATUS.md`).
             Done 2026-11-26 (CompilerServer.jl `a168b21`, `39ea8cf`): the
