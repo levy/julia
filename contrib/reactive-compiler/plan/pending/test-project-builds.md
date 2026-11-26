@@ -3565,7 +3565,32 @@ Each measure runs on the generated project, for stock and for our build, in
 
             What the step did not reach: an `export` edit of projectured in
             seconds. The cause is the statements that export the names that
-            they list. A decision of the owner is open (asked 2026-11-26).
+            they list.
+
+            The decision of the owner, 2026-11-26. I asked how to handle
+            those statements, with three options: A, leave them on the
+            whole image and make the whole image faster next; B, a rule
+            with no change of Julia (a statement whose record holds no
+            method of the project changes only names, and the file carries
+            it); C, B with a change of Julia that records each export of an
+            evaluation. I recommended B. The owner: "is the general rule in
+            B some magic machinery of code evaluation?". My answer: it
+            needs no new machinery to run code, but it is a guess from the
+            record of one run, and it is wrong for a statement that also
+            changes a value with a function of Julia (`push!` in the loop);
+            a wrong program with no message is worse than a slow build; I
+            changed my recommendation to A. On "Do you agree with A: leave
+            these statements on the slow way, and make the whole image
+            faster next?" the owner: "yes, I agree with A".
+            - So no rule guesses what a statement changes. An `export` edit
+              of a project with such statements takes the whole image.
+            - A declared form exists in Julia 1.15-DEV:
+              `Base.Experimental.@reexport using M` (a `using` with a flag;
+              Julia keeps the exports of the module current). It is marked
+              experimental, and Julia 1.13 does not have it. It is no part
+              of this step.
+            - The next work is the whole image (way 2 of the question of
+              2026-11-26), with a design by questions first.
       - [x] N5. The documents: `docs/architecture.md` (the table of the
             ways, the limits of the file), `STATUS.md`, and
             `docs/julia-changes.md` only if a change of Julia comes.
