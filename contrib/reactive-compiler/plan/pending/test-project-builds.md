@@ -3186,10 +3186,35 @@ Each measure runs on the generated project, for stock and for our build, in
               copy of a process collects no garbage. The results process
               took 11.2 GB and 28 s. Corrected in the Julia change (its
               fourth amendment, `d7634dd080`): 2.6 GB and 22 s.
-            - Open: the calls of the command with a first image of the code
-              of now (the job `pu-first` waits for 29 GB of room). The whole
-              image and the edit after it were not run again; the gate of
-              the command covers that chain on the test project.
+
+            The third measure, 2026-11-26 01:37 to 02:06, by the command
+            (CompilerServer.jl `39ea8cf`, Julia `d7634dd080`; a job of 6
+            cores with a cap of 29 GB, 6 image threads; wall times; the
+            first build had the store of the first measure):
+
+            | what | third measure | first measure | before the record (K5) |
+            |---|---|---|---|
+            | the first build | 1,677.5 s: the normal build 758.6 s, the loaded process 883.3 s (the load 62.8 s, the prepare 758.4 s, the save 58.5 s), the link 12.4 s, the results process 22.0 s | 1,673.9 s | 2,679.3 s (no store) |
+            | the memory of the first build | the largest process 15.5 GB resident; the job reached its cap of 29.0 GB | | |
+            | the results process | 21.4 s, of which the evaluations 19.4 s | 26.8 s | 13.1 s |
+            | the record | 2,565 forms, 0 open; 16,323 entries (B 13,707; I 1,791; N 408; M 232; E 139; F 40; C 4; K 1; U 1), 552,669 uses; a form has 71 to 6,610 entries, 121 in the median; the file has 3.2 MB | 749 open | |
+            | a new body of `set_clock_time!`, the command | 6.8 s: the process of the changes 5.7 s (the apply 4.0 s; the trial 1.6 s: first half 0.8 s, second half 0.35 s; the compile of the changed code 0.4 s) | 13.5 s | 17.9 s |
+            | the candidates of that trial | 2,467 of 2,468 spared; 1 entry touched (the names of `ClockModule`, in 1 candidate); the rule takes 0.3 s | 1,720 spared | 0 |
+            | the largest process of that command | 1.2 GB | 2.0 GB | 2.7 GB |
+            | the same edit with the checks of the stored results and of the record | 31.5 s; 0 "STORED MISS", 0 "RECORD MISS"; the largest process 4.1 GB | 30.5 s | 29.5 s |
+            | a run of the executable after the edit | exit code 0, 0.9 s | | |
+
+            Facts:
+            - The command gives the numbers of the second measure: 0 open
+              forms, and 1 candidate to evaluate for an edit of a function
+              that no form uses.
+            - The record of the methods that the most forms use: the entry
+              of `_is_method_signature(::Expr)` is in 1,187 forms, the one
+              of `build_cell_struct_field_type` in 1,121, and each function
+              of the `@document` macro in about 660.
+            - Open: the edit of a function that forms use, the edit that
+              needs the whole image, and the small edit after it, by the
+              command (the job `pu-rest` waits for 29 GB of room).
       - [x] U6. The documents and the numbers (`docs/julia-changes.md`,
             `docs/architecture.md`, `STATUS.md`).
             Done 2026-11-26 (CompilerServer.jl `a168b21`, `39ea8cf`): the
