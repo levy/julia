@@ -3254,7 +3254,7 @@ Each measure runs on the generated project, for stock and for our build, in
             `docs/julia-changes.md`, and section 3h of `STATUS.md`.
 
 
-- [ ] **SN. A file of changes carries `export`, `using` and `import`** (the
+- [x] **SN. A file of changes carries `export`, `using` and `import`** (the
       owner, 2026-11-26, on "Do I work next on the edit that needs the whole
       image (929 s)? My recommendation is yes, and the first step is a design
       with questions to you, not code.": "Yes"; and on "Which target do you
@@ -3449,7 +3449,7 @@ Each measure runs on the generated project, for stock and for our build, in
               of a file of changes in 1.4 s (the whole image before: 64.6
               to 65.6 s), and a `using` of a module on top of it takes 1.7
               s; the program shows the export and uses the module.
-      - [ ] N4. The measure on projectured, by the command, with the checks
+      - [x] N4. The measure on projectured, by the command, with the checks
             in one more call of each edit: a new exported function with a
             `using ..Module: name` and a call in another module; a `using
             ..Module` line of a whole module that comes with a call of an
@@ -3558,10 +3558,31 @@ Each measure runs on the generated project, for stock and for our build, in
               entries, 858 bindings, 96 method instances and 7 methods,
               and none of these methods is a method of the project: the
               statement ran only code of Julia.
-            - NOT run again: the `using M: name` edit on projectured after
-              the correction. It needs a new first build (about 28 minutes
-              on a quiet machine, 55 minutes in this run), because the
-              code of the package changed.
+
+            The third run, 2026-11-26 18:35 to 19:29 (CompilerServer.jl
+            `2147351`, the final code of the step; the application of the
+            measure has copies of the three packages outside its worktree;
+            a load average of 9 to 27 at the first build and of 10 to 22
+            at the edits; each edit starts from the sources of the first
+            build; wall times of the command):
+
+            | call | way | time |
+            |---|---|---|
+            | the first build (the manifest of the application changed, so the normal build ran again) | first | 3,085.5 s: the normal build 2,130.5 s, the loaded process 910.4 s (the prepare 780.8 s), the link 15.2 s, the results process 28.5 s |
+            | a new body of `set_clock_time!`, two calls | changes | 9.3 s and 7.3 s; 1 of 2,468 candidates evaluated |
+            | a `using ..ClockModule` of the whole module, and a new function that calls an exported name | changes | 9.0 s; 15 candidates evaluated; with the checks 43.0 s, no miss |
+            | a `using ..ClockModule: get_clock_time`, and a new function that calls it | changes | 8.2 s; with the checks 34.7 s, no miss |
+            | an `import ..ClockModule: get_clock_time`, a new method by that name, and a call | changes | 7.6 s; with the checks 33.6 s, no miss |
+
+            Facts:
+            - Each call lists only the changes of its edit (1, 2 and 3), and
+              no candidate moves or differs.
+            - For each of the three edits, a process with the image and the
+              file gives the value of the new function, which the program
+              compiles at that call. So the two corrections of `2147351`
+              hold on projectured.
+            - A `using` or `import` edit takes as long as a body edit of
+              the same run.
 
             What the step did not reach: an `export` edit of projectured in
             seconds. The cause is the statements that export the names that
