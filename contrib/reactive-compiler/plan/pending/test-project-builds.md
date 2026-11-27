@@ -3748,7 +3748,7 @@ Each measure runs on the generated project, for stock and for our build, in
             `2901b9f` and the commit of the numbers of projectured). No
             change of Julia came.
 
-- [ ] **SW. The whole image from the image of before** (the owner,
+- [x] **SW. The whole image from the image of before** (the owner,
       2026-11-26, on "Do you agree with A: leave these statements on the slow
       way, and make the whole image faster next?": "yes, I agree with A"; on
       the place of what a build keeps for the next build: "Separate file is
@@ -3850,14 +3850,20 @@ Each measure runs on the generated project, for stock and for our build, in
             with the rules alone; the cases gate passes (57 cases, 44
             applied, 13 refused, no fault); the gate of the image of a
             loaded process and the gate of a system image with parts pass.
-      - [ ] W4. The measure on projectured by the command: a first build,
+      - [x] W4. The measure on projectured by the command: a first build,
             then a new global variable, a body edit after it with the two
             checks, a new export (the loop statements evaluate again), and
             a body edit after it. Each time by step, the resident memory of
             the process, the size of each image, a run of each executable.
-      - [ ] W5. The documents: `docs/architecture.md` (the table of the
+            Done 2026-11-27, two times. The first measure found a fault and
+            500 s in the selection; both are corrected (CompilerServer.jl
+            `857d1cf`, `bb65b97`), and the second measure has the numbers of
+            the corrected code (the facts below).
+      - [x] W5. The documents: `docs/architecture.md` (the table of the
             ways, the process from the image, its limits), `STATUS.md`, and
             `docs/julia-changes.md` only if a change of Julia comes.
+            Done 2026-11-27 (CompilerServer.jl `737702a`; no change of
+            Julia).
 
       Facts found in the work (2026-11-26 and 27; the code of W1 to W3 in
       the worktree of the package):
@@ -3915,6 +3921,92 @@ Each measure runs on the generated project, for stock and for our build, in
         that part with no check, as a loaded process takes the part of its
         session. It also removes the check time of each part. It is for the
         owner to decide after the measure of W4.
+      - The measure on projectured (W4; the command in a job with 7 cores
+        and a cap of 30 GB, 6 image threads, a machine with little other
+        work; wall time of the command):
+
+        | build | way | first measure (`5548952`) | second measure (`bb65b97`) |
+        |---|---|---|---|
+        | the first build | the first build | 2,417 s | 2,402 s: the normal build 1,489 s, the loaded process 879 s (prepare 759 s), the link 12 s, the results 21 s |
+        | the body of a kernel function | a file of changes | 6.7 s | 6.8 s |
+        | a new global variable | the whole image, from the image of before | 751 s (prepare 606 s) | 221 s: the process of the changes 16 s, the process from the image 182 s (apply 71 s, prepare 69 s, save 40 s), the link 14 s, the results 8 s |
+        | the body of a kernel function, with the two checks | a file of changes | 16.4 s | 16.4 s |
+        | a new exported function, a `using` of its name, a call in another module | the whole image, from the image of before | 668 s (prepare 543 s) | 170 s: the process from the image 138 s (apply 60 s, prepare 46 s, save 29 s) |
+        | the body of a kernel function, with the two checks | a file of changes | 16.5 s, and the executable stopped at its start | 16.5 s, and the executable runs |
+        | another value of the global variable | the whole image, from the image of before | 659 s (prepare 537 s) | 171 s: the process from the image 140 s (apply 59 s, prepare 49 s, save 30 s) |
+        | no edit, the whole image asked for | the whole image, from the image of before | | 96 s: the process from the image 74 s (apply 0.4 s, prepare 42 s, save 29 s), the link 14 s, the results 7 s |
+
+        The whole image from the sources took 929 to 937 s for such an edit.
+        My estimate of 125 to 140 s was too low: it had no apply in the
+        process from the image (59 to 71 s) and a smaller check of the
+        records. Each build took the expected way, each executable of the
+        second measure runs, no check of an apply found a miss, and a
+        process with each new image prints the new values. The process from
+        the image has 2.7 to 3.1 GiB resident before the save; the largest
+        process of such a build has 9.8 GB; the first build needs a job of
+        30 GB. The images have 1,024 MB (the first build) and 1,038 to
+        1,042 MB.
+      - The fault that the first measure found (`857d1cf`). The process
+        from the image deletes each method that an edit removed, and the
+        image that it writes holds such a method as one that dispatch does
+        not find. The selection of the next file of changes listed it as
+        deleted by its own session, and the load of the file deleted it
+        again: the executable stopped at its start ("Method of #2 already
+        disabled"; on projectured a closure of an export statement that the
+        apply evaluated again). The look at the start of a session now
+        holds the methods that dispatch does not find then
+        (`ChangesLook.gone`), and the selection lists only a method that
+        dispatch found at the look. The gate of the command got the case
+        (the edit of a whole image also removes a function); it fails there
+        without the correction and passes with it.
+      - The 500 s in the selection (`bb65b97`). One step of the stock
+        selection (`Compiler.infer_all_method_defs!`) asks for the code of
+        each method by its declared signature, and one such question reads
+        each method of the function (`jl_matching_methods` with no limit).
+        projectured has functions with more than 1,000 methods, one for
+        each document type (`_declared_value_types`, `get_document_family`,
+        `get_document_cell_type`): 3,339 questions take 0.15 to 0.28 s
+        each, 499 s in all, in one thread. The answer of the step for a
+        method of the image is in the image: the specializations with their
+        marks and their code. So the writer keeps the world of the time
+        when it took its pairs (`ImageWriter.base_world`), and
+        `image_selection` asks only for the methods of a later world. A
+        check in one process on the image of projectured: the selection
+        without the step (0.35 s) gives the same 176,263 items as the
+        selection after the step (482 s). The loaded process of a first
+        build still runs the step for each method (500 of its 879 s), as a
+        stock build of a system image of projectured does.
+      - What the driver makes new in such a process, by a probe on the image
+        of projectured: its three passes take 1 s. The 55,000 to 72,000
+        "new" code instances of its count are functions with a constant
+        answer, which need no inference.
+      - Where the 170 s of the third image go: the process of the changes
+        9 s; in the process from the image the apply 59 s, the prepare 49 s
+        (about 40 s of it are the check of the records of the 127,000
+        parts: 38 s by the debug line of the provider in the build with no
+        edit) and the save 30 s; the link 14 s; the results 7 s.
+      - The apply in the process from the image is the largest part, and
+        its cause is not fully found. The trial runs there again with each
+        candidate: 30 to 37 s, against 5 to 11 s for the same candidates in
+        the process of the changes. On the sources of the measure it runs
+        two times: two workload statements (`@compile_ahead` in
+        ProjecturedJulia and in ProjecturedBuild) give another value in
+        each process, and the evaluation of one of them gives a name that
+        the rule of the reach did not touch.
+      - The first whole image after a first build makes about 29,000 new
+        parts when the store does not hold them (29,361 in the first
+        measure, 44 s more in its prepare; 58 in the second measure, whose
+        store held them). The later images make 2 to 1,804.
+      - The Julia that the package runs on is the tree
+        `julia-compiler-server` (`d7634dd080`), and its driver differs from
+        the driver of the tree that holds this plan: read the sources of
+        the driver there.
+      - Open after this step, each for the owner to decide: the apply in
+        the process from the image (59 to 71 s); the check of the records
+        (about 40 s; the remedy with the token above); the same 500 s of
+        the stock step in the first build. The floor of the way is the
+        write of the image, the link and the results: about 50 s on
+        projectured.
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
