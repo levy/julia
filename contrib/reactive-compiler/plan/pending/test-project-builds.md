@@ -4136,7 +4136,18 @@ Each measure runs on the generated project, for stock and for our build, in
             checks, a new export, a body edit, another value of the global
             variable, and a whole image with no edit. Each time by step, the
             memory, a run of each executable.
+            Open at 2026-11-27 18:30: the job of the measure got no room. It
+            needs a cap of 30 GB for the first build, and test sessions of
+            other work held 37 to 42 of the 48 GB of the budget from 12:27 to
+            18:27. The job waits for room again
+            (`bounded-run start sy-measure --wait-for-room 16h`, the script
+            `sy_measure.sh` of the scratchpad). My estimate from the probes
+            below: about 100 s for an edit that needs the whole image, and
+            about 73 s with no edit.
       - [ ] X5. The documents: `docs/architecture.md`, `STATUS.md`.
+            The mechanism, the probes and the numbers of the small test
+            project are in both (CompilerServer.jl `85ed865`). The table of
+            the measure on projectured comes with X4.
 
       Facts found in the work (2026-11-27):
       - The names in the code: `rc_leave_output_mode!` (a copy clears the
