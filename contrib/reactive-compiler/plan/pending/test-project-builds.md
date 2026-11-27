@@ -4008,6 +4008,126 @@ Each measure runs on the generated project, for stock and for our build, in
         write of the image, the link and the results: about 50 s on
         projectured.
 
+- [ ] **SX. The two costs of the whole image from the image of before** (the
+      owner, 2026-11-27, on "Do I take the two remaining costs of the whole
+      image next: first the second check of the edit in the new process
+      (59 s), then the check of the stored functions (about 40 s)?": "Yes").
+      The owner approved the work before the parts below were written. The
+      parts X1 to X5 and the decisions E1 to E6 are proposed by the assistant
+      (2026-11-27), from the probes below.
+
+      The target: a whole image of projectured from the image of before in
+      about 90 s for an edit, against 170 s after step SW. My estimate, not
+      measured: the apply 59 s to about 9 s, and the check of the records 40 s
+      to about 15 s.
+
+      What the probes found (2026-11-27, each in a process that starts from
+      the image of projectured of the second measure of W4, in the output mode;
+      the machine had a load of about 67 from other sessions, so each time is
+      about two times that of a machine with no other work):
+      - The cause of the first cost. The process from the image runs in the
+        output mode of an image build, and so do its copies for the trial. The
+        results of the image, which the trial compares with, come from a copy
+        of a process outside the output mode. A form that asks for the mode
+        gives another value in the two: `@compile_ahead` of projectured calls
+        `PrecompileTools.is_generating_output()`, and in the output mode it
+        compiles the recorded calls of its package (4,555 and 3,186 calls for
+        the two packages whose lists do not resolve) and answers a text. So
+        the trial finds two differences that the edit did not make. It
+        evaluates each such form three times, the evaluation gives a name
+        that the rule of the reach did not touch, so the trial runs again
+        with each candidate, and the process then evaluates the two forms
+        again.
+      - The same apply (another value of the global variable) in a process
+        from the image: 117 s in the output mode (the trial two times, 2
+        candidates differ, 3 expressions applied; largest process 6.4 GB),
+        and 16.5 s with the output option cleared for the time of the apply
+        (the trial one time, no candidate differs, 1 expression applied;
+        largest process 2.1 GB).
+      - Where the check of the records goes (92,109 names, 1,078 MB of
+        records; the stages of `apart_record_holds`, 91 s in all under that
+        load): the identity of the code in depth 41 %, the decode of the
+        records 29 %, the types 10 %, the edges 6 %, the read of the files
+        3 %, the globals 3 %, the list of the versions 2 %, the method 2 %,
+        the summary, the access time, the object file and the slots 3 %.
+        92,105 parts hold; 4 do not (the identity in depth). For each name,
+        the newest version of the pool is the version that the manifest names.
+      - Inside the decode (a sample of 4,109 records): the entries take 67 %
+        of the time (their edges and their globals, which only the check
+        reads), the callees 14 %, the keys of the slots 7 %. The definitions
+        of the types are 42 % of the bytes and 5 % of the time.
+
+      The design:
+      - E1. A copy of a process for a check leaves the output mode: it clears
+        the output options of its own process before it evaluates. So the
+        trial compares like with like in each kind of process: the results of
+        the image, the trial of the process of the changes and the trial of
+        the process from the image all come from an evaluation outside the
+        output mode. The process itself stays in the output mode, and it
+        evaluates the changes of the edit there, as a load of the sources
+        does. Rejected: the whole apply outside the output mode (a form of the
+        edit that asks for the mode would get another answer than at a load
+        of the sources); results of the image made in the output mode (each
+        trial of each process would run the workload forms that it reaches,
+        and a file of changes would take that time too).
+      - E2. A limit that stays, and that a file of changes has today: the
+        trial does not see what an edit changes in the result that a form
+        gives only in the output mode (the count of the recorded calls that do
+        not resolve). Such a form keeps the value that the image holds, until
+        an edit changes its text or a build loads the sources.
+      - E3. The manifest of a product names the image whose writer wrote it,
+        by the identity that the image holds (`CHANGES_IMAGE`). A process that
+        starts from the image with that identity takes, for each valid code
+        instance of the image, the version of the part that the manifest
+        names, with no check of the code of the record: the image holds the
+        code of that version for that code instance, and Julia made the code
+        instance invalid if an edit changed what its code depends on. It is
+        the rule of the session of a loaded process (`ApartSession`), carried
+        from the writer of the image to the next process by what the writer
+        wrote on disk already.
+      - E4. What stays in that way: the read of the record, the method and
+        the types of the record against those of the code instance (two
+        methods of one place and one signature have one name), the object
+        file, and the slots, which resolve with their own guards. What goes:
+        the list of the versions, the types, the globals, the edges, the
+        identity in depth, and the access time (the manifest keeps the part
+        in the store). A code instance that fails one of the checks that stay
+        takes the full check.
+      - E5. With no such identity, each part takes the full check as before:
+        a manifest of an older format, a manifest of a build that failed
+        after it wrote the manifest, a store with another manifest.
+      - E6. A part whose identity in depth differs (4 on projectured with no
+        edit, 41 on the small test project) serves its code instance of the
+        image again: its code is the code that the image holds for that code
+        instance. The link of the table still drops a part that calls a name
+        that the new image does not define.
+
+      Not in this step: a decode of only the fields that the table needs
+      (about 8 s more on projectured by the probe; it needs a change of the
+      codec or of the format of the store); one process in place of two; the
+      answer of the trial of the process of the changes, carried to the
+      process from the image (about 6 s).
+
+      The parts:
+      - [ ] X1. A copy leaves the output mode (`src/replay.jl`), with a unit
+            test. The gate of the command gets a constant that asks for the
+            mode: without the correction, the check of the stored results
+            names it in the process from the image.
+      - [ ] X2. The manifest names its image, and a process from that image
+            takes the parts of the manifest (`src/store.jl`,
+            `src/provider.jl`, `src/image.jl`, `src/executable.jl`), with unit
+            tests. The line of the process names the count of the parts that
+            it took in this way.
+      - [ ] X3. The gates: the unit tests, the gate of the command, the
+            changes gate with the three checks and with the rules alone, the
+            cases gate, and the two gates of the image writer.
+      - [ ] X4. The measure on projectured by the command, as in W4: a first
+            build, then a new global variable, a body edit with the two
+            checks, a new export, a body edit, another value of the global
+            variable, and a whole image with no edit. Each time by step, the
+            memory, a run of each executable.
+      - [ ] X5. The documents: `docs/architecture.md`, `STATUS.md`.
+
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
         lines it reached.
