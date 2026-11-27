@@ -4109,15 +4109,19 @@ Each measure runs on the generated project, for stock and for our build, in
       process from the image (about 6 s).
 
       The parts:
-      - [ ] X1. A copy leaves the output mode (`src/replay.jl`), with a unit
+      - [x] X1. A copy leaves the output mode (`src/replay.jl`), with a unit
             test. The gate of the command gets a constant that asks for the
             mode: without the correction, the check of the stored results
             names it in the process from the image.
-      - [ ] X2. The manifest names its image, and a process from that image
+            Done 2026-11-27 (CompilerServer.jl `9c57317`; the gate case in its
+            final form is in `a8f2e39`).
+      - [x] X2. The manifest names its image, and a process from that image
             takes the parts of the manifest (`src/store.jl`,
             `src/provider.jl`, `src/image.jl`, `src/executable.jl`), with unit
             tests. The line of the process names the count of the parts that
             it took in this way.
+            Done 2026-11-27 (CompilerServer.jl `a8f2e39`). 269 unit tests
+            pass.
       - [ ] X3. The gates: the unit tests, the gate of the command, the
             changes gate with the three checks and with the rules alone, the
             cases gate, and the two gates of the image writer.
@@ -4127,6 +4131,44 @@ Each measure runs on the generated project, for stock and for our build, in
             variable, and a whole image with no edit. Each time by step, the
             memory, a run of each executable.
       - [ ] X5. The documents: `docs/architecture.md`, `STATUS.md`.
+
+      Facts found in the work (2026-11-27):
+      - The names in the code: `rc_leave_output_mode!` (a copy clears the
+        five output options of its process), the field `image` of a manifest,
+        `ImageWriter.identity`, `ApartSession.image_versions` and
+        `taken_by_image`, `apart_image_part` (the way with no check of the
+        code), `apart_object_of_image`. The line `EP` of the process says
+        "held N (K by the manifest of the image)".
+      - The gate case of X1 needed two tries. A trial compares a constant
+        only when its initializer names a name of the program, and only what
+        comes after an edit in the load order. So the constant of the gate
+        calls a function of the project, at the end of the last package, as
+        the workload statement of projectured calls a function of a tracked
+        package. Without the correction of X1 the gate then fails at its
+        first whole image from the image of before: "STORED MISS: GenApp.jl:138
+        gate_wrote_image gives another result in this process than the
+        results of the image hold". The digests of the gate leave the constant
+        out: a load for a digest runs outside the output mode.
+      - "A code instance of the image" is an object of the image
+        (`jl_object_in_image`), not a code instance with the image flag. The
+        flag is only on a code instance with machine code. A function with a
+        constant answer has none: 8,349 of the 36,154 parts of the small test
+        project, which the first form of X2 left to the full check.
+      - A check of X2 on the image of projectured (a probe in a process from
+        the image, 2 cores, a load of 7 on the machine): the list of the
+        driver has 127,783 names, and the manifest names 127,371 of them as
+        objects of the image. For 127,367 the way with no check gives the
+        part that the full check gives, with the same slots (6 of them have a
+        slot that is a copy of a value in each read). For 4 the full check
+        refuses the part (the identity in depth), and the new way serves it
+        (E6). The new way takes 18.3 s, and the full check of the same names
+        41.4 s.
+      - What is left of the 18 s: the decode of the records 13.1 s, the read
+        of the files 1.5 s, the summary, the object file, the method and the
+        slots 1.0 s. A decode of only what the table and the method check
+        need takes one third of the decode (a sample of 12,737 records:
+        0.45 s against 1.36 s; 24 MB against 122 MB), so it would save about
+        9 s more. It is not in this step.
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
