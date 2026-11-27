@@ -4122,9 +4122,15 @@ Each measure runs on the generated project, for stock and for our build, in
             it took in this way.
             Done 2026-11-27 (CompilerServer.jl `a8f2e39`). 269 unit tests
             pass.
-      - [ ] X3. The gates: the unit tests, the gate of the command, the
+      - [x] X3. The gates: the unit tests, the gate of the command, the
             changes gate with the three checks and with the rules alone, the
             cases gate, and the two gates of the image writer.
+            Done 2026-11-27 (CompilerServer.jl `a8f2e39`): 269 unit tests
+            pass; the gate of the command passes its 20 builds; the changes
+            gate on the small test project passes with the three checks and
+            with the rules alone; the cases gate passes (57 cases, 44
+            applied, 13 refused, no fault); the gate of the image of a loaded
+            process and the gate of a system image with parts pass.
       - [ ] X4. The measure on projectured by the command, as in W4: a first
             build, then a new global variable, a body edit with the two
             checks, a new export, a body edit, another value of the global
@@ -4163,6 +4169,15 @@ Each measure runs on the generated project, for stock and for our build, in
         refuses the part (the identity in depth), and the new way serves it
         (E6). The new way takes 18.3 s, and the full check of the same names
         41.4 s.
+      - The gate of the command on the small test project with both parts
+        (6 cores, a load of 4 to 5 on the machine at its start; wall time of
+        the command): the three whole images from the image of before take
+        20.4 s, 17.0 s and 16.3 s, against 22.6 s, 20.3 s and 19.2 s after
+        step SW. The prepare takes 7.8 s, 4.9 s and 4.6 s, against 9.9 s,
+        8.4 s and 7.3 s. The process takes 36,155 of 36,155 held parts by the
+        manifest of its image, then 38,309 of 38,314, then 38,482 of 38,482.
+        The apply takes 0.3 to 0.5 s there, as before: the test project had
+        no form that asks for the mode.
       - What is left of the 18 s: the decode of the records 13.1 s, the read
         of the files 1.5 s, the summary, the object file, the method and the
         slots 1.0 s. A decode of only what the table and the method check
