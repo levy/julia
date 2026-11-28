@@ -4102,6 +4102,26 @@ Each measure runs on the generated project, for stock and for our build, in
         instance. The link of the table still drops a part that calls a name
         that the new image does not define.
 
+      - E7 (2026-11-28, after the first run of the measure). The process
+        from the image runs with object ids from addresses
+        (`--deterministic-object-ids=no`), and a copy leaves the output mode
+        only in a process with such ids. The reason: with
+        `--deterministic-object-ids=yes`, Julia gives an object that the
+        process made a fixed id in the output mode and an id from its address
+        outside it, at each call. So a copy that leaves the output mode gives
+        each such object another id, and each table by object id that the
+        process filled before the copy finds no key there. An object of an
+        image has the id that the image stores, in each mode. The fixed ids
+        make two loads of the same sources fill each table of an image in the
+        same order; the image of a process from an image holds the history of
+        its edits, so it is no image that a load of the sources gives again.
+        A copy of a process with fixed ids (a loaded process that stays) stays
+        in the output mode, as before this step: it has no results of an image
+        to compare with. Not chosen, because it is a change of Julia and needs
+        the decision of the owner: Julia fixes the way of the ids at the start
+        of the process, so that a copy of each process can leave the output
+        mode.
+
       Not in this step: a decode of only the fields that the table needs
       (about 8 s more on projectured by the probe; it needs a change of the
       codec or of the format of the store); one process in place of two; the
@@ -4109,12 +4129,14 @@ Each measure runs on the generated project, for stock and for our build, in
       process from the image (about 6 s).
 
       The parts:
-      - [x] X1. A copy leaves the output mode (`src/replay.jl`), with a unit
+      - [ ] X1. A copy leaves the output mode (`src/replay.jl`), with a unit
             test. The gate of the command gets a constant that asks for the
             mode: without the correction, the check of the stored results
             names it in the process from the image.
-            Done 2026-11-27 (CompilerServer.jl `9c57317`; the gate case in its
-            final form is in `a8f2e39`).
+            Built 2026-11-27 (CompilerServer.jl `9c57317`; the gate case in its
+            final form is in `a8f2e39`). Open again 2026-11-28: the measure
+            found a fault of this part (the object ids, the facts below). The
+            repair is E7, with a unit test and a new step of the gate.
       - [x] X2. The manifest names its image, and a process from that image
             takes the parts of the manifest (`src/store.jl`,
             `src/provider.jl`, `src/image.jl`, `src/executable.jl`), with unit
@@ -4122,10 +4144,11 @@ Each measure runs on the generated project, for stock and for our build, in
             it took in this way.
             Done 2026-11-27 (CompilerServer.jl `a8f2e39`). 269 unit tests
             pass.
-      - [x] X3. The gates: the unit tests, the gate of the command, the
+      - [ ] X3. The gates: the unit tests, the gate of the command, the
             changes gate with the three checks and with the rules alone, the
             cases gate, and the two gates of the image writer.
-            Done 2026-11-27 (CompilerServer.jl `a8f2e39`): 269 unit tests
+            Open again 2026-11-28: each gate runs again with the repair E7.
+            The run of 2026-11-27 (CompilerServer.jl `a8f2e39`): 269 unit tests
             pass; the gate of the command passes its 20 builds; the changes
             gate on the small test project passes with the three checks and
             with the rules alone; the cases gate passes (57 cases, 44
@@ -4136,14 +4159,9 @@ Each measure runs on the generated project, for stock and for our build, in
             checks, a new export, a body edit, another value of the global
             variable, and a whole image with no edit. Each time by step, the
             memory, a run of each executable.
-            Open at 2026-11-27 18:30: the job of the measure got no room. It
-            needs a cap of 30 GB for the first build, and test sessions of
-            other work held 37 to 42 of the 48 GB of the budget from 12:27 to
-            18:27. The job waits for room again
-            (`bounded-run start sy-measure --wait-for-room 16h`, the script
-            `sy_measure.sh` of the scratchpad). My estimate from the probes
-            below: about 100 s for an edit that needs the whole image, and
-            about 73 s with no edit.
+            The first run, 2026-11-28 15:10 to 16:42 (CompilerServer.jl
+            `a8f2e39`; the job waited 21 hours for a cap of 30 GB), found two
+            faults (the facts below). The measure runs again with the repair.
       - [ ] X5. The documents: `docs/architecture.md`, `STATUS.md`.
             The mechanism, the probes and the numbers of the small test
             project are in both (CompilerServer.jl `85ed865`). The table of
@@ -4189,6 +4207,61 @@ Each measure runs on the generated project, for stock and for our build, in
         manifest of its image, then 38,309 of 38,314, then 38,482 of 38,482.
         The apply takes 0.3 to 0.5 s there, as before: the test project had
         no form that asks for the mode.
+      - The first run of the measure on projectured (X4; 2026-11-28, the
+        command in a job with 7 cores and a cap of 30 GB, 6 image threads,
+        CompilerServer.jl `a8f2e39`; wall time of the command). The builds up
+        to 15:54 ran with a load of 2 to 4 on the machine, the builds after
+        16:10 with a load of 10 to 37, so their times are no result:
+
+        | build | way | time | after step SW |
+        |---|---|---|---|
+        | the first build | the first build | 2,418 s: the normal build 1,479 s, the loaded process 903 s (prepare 775 s, save 62 s), the link 13 s, the results 23 s | 2,402 s |
+        | the body of a kernel function | a file of changes | 7.3 s | 6.8 s |
+        | a new global variable | the whole image, from the image of before | 148.5 s: the process of the changes 17.3 s, the process from the image 109.5 s (apply 15.6 s, prepare 51.6 s, save 39.7 s), the link 13.9 s, the results 7.1 s | 221 s (apply 71 s, prepare 69 s, save 40 s) |
+        | the body of a kernel function, with the two checks | a file of changes | 16.6 s | 16.4 s |
+        | a new exported function, a `using` of its name, a call in another module | the command failed after 999 s | fault 1 and fault 2 below | 170 s |
+        | the body of a kernel function, with the two checks | the whole image, from the sources (the base folder had no image) | 1,360 s (a load of 36) | 16.5 s |
+        | another value of the global variable | the whole image, from the image of before | 286 s (a load of 11 to 38; apply 16.6 s) | 171 s |
+        | no edit, the whole image asked for | the whole image, from the image of before | 123.8 s (a load of 38; apply 0.6 s, prepare 45.4 s, save 46.5 s, link 16.7 s, results 8.8 s) | 96 s |
+        | another value of the global variable, the whole image asked for | the whole image, from the image of before | 119.7 s (a load of 18; apply 9.6 s, prepare 43.0 s, save 39.0 s) | 158 s (apply 58 s) |
+
+        The apply in the process from the image takes 9.6 to 16.6 s, against
+        58 to 71 s: the trial runs one time, and no candidate differs that no
+        edit changed. No check of an apply found a miss.
+      - Fault 1 of the first run, a fault of X1: the process from the image
+        refused the edit with the new exported function ("C3 Display.jl:44
+        read_measure_added: its evaluation in the program of before the edit
+        defines other methods than the program holds for it"). A probe with
+        the same kind of edit shows the queue of the trial: the `using` line
+        and the new method are in the queue, and the trial puts each of them
+        in a second time, as an expression of before the edit that is
+        evaluated again. The queue finds an item by its object id
+        (`queue.queued`). The process filled it in the output mode with fixed
+        ids, and the copy, outside the output mode, computes the id of the
+        same item from its address (`jl_object_id_`, `src/builtins.c`: the
+        fixed id only when `jl_generating_output()` holds). The check of the
+        expressions of before the edit then refuses the new method: the
+        program of before holds no method for it. The same apply with the
+        whole process outside the output mode applies the 6 expressions. The
+        gate of the command did not have such an edit. The repair is E7.
+      - Fault 2 of the first run, cause not found yet: after the refusal the
+        command loaded the sources, as D7 of step SW says, and the loaded
+        process wrote no image. It ended after about 950 s with the exit code
+        0 and no archive; the command ended with an error. Its largest
+        process had 12.7 GB, and a loaded process that writes its image has
+        15.8 GB, so it stopped at the save. The job had no kill for memory.
+        The next build removed the logs. `image_save` does not check the
+        answer of `fork`: when the fork fails, the wait answers at once, the
+        status is 0, and no line says why. The swap of the machine was full
+        at that time. The build runs again with the logs kept.
+      - The check of the records by the manifest of the image, by the code of
+        the package in a process from the image of projectured (a probe,
+        2026-11-28, one core, a load of 25 to 60 on the machine, so the wall
+        times are no result): the process with the manifest of its image uses
+        40 to 47 s of processor time in all, and the process with the full
+        check 73 s. So the 38.5 to 38.9 s that the provider took in the two
+        last builds of the first run are the load of the machine, not the
+        full check.
       - What is left of the 18 s: the decode of the records 13.1 s, the read
         of the files 1.5 s, the summary, the object file, the method and the
         slots 1.0 s. A decode of only what the table and the method check
