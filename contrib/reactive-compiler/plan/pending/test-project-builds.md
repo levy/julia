@@ -4013,8 +4013,9 @@ Each measure runs on the generated project, for stock and for our build, in
       image next: first the second check of the edit in the new process
       (59 s), then the check of the stored functions (about 40 s)?": "Yes").
       The owner approved the work before the parts below were written. The
-      parts X1 to X5 and the decisions E1 to E6 are proposed by the assistant
-      (2026-11-27), from the probes below.
+      parts X1 to X5 and the decisions E1 to E8 are proposed by the assistant
+      (E1 to E6 on 2026-11-27, from the probes below; E7 and E8 after the
+      first run of the measure).
 
       The target: a whole image of projectured from the image of before in
       about 90 s for an edit, against 170 s after step SW. My estimate, not
@@ -4121,6 +4122,28 @@ Each measure runs on the generated project, for stock and for our build, in
         the decision of the owner: Julia fixes the way of the ids at the start
         of the process, so that a copy of each process can leave the output
         mode.
+      - E8 (2026-11-29, for fault 2 of the first run). A process that writes
+        no image says why, and the command names that reason in its error:
+        the loaded process prints a line `EN <reason>` as the process from the
+        image does; the reason of a fork that wrote no image is its exit code
+        and the first line of its log; `image_save` answers an exit code (the
+        code of the fork, or 128 and the number of the signal) in place of the
+        status of the wait, stops with the reason of the system when the fork
+        fails, and waits again when a signal ends its wait. Before, the
+        loaded process ended with the low byte of the status of the wait, so
+        a fork with the exit code 1 gave the exit code 0, and the command
+        said only "the loaded process wrote no image, see <log>". A fork of
+        the package (the fork that writes an image, a copy for a check) now
+        ends when its parent ends (`rc_end_with_parent!`, the parent death
+        signal of Linux): it has work only for that process, and it holds a
+        copy of its memory. The build
+        that failed does not run again alone with the code of the first run:
+        the second run of the measure ends with a build that the apply
+        refuses (the exported name leaves the export list again), so the
+        command loads the sources there, and each build of the measure keeps
+        the logs of its processes. The reason: a job with a cap of 30 GB
+        waits for hours, and the job of the repeat held the code of the
+        package unchanged for that time.
 
       Not in this step: a decode of only the fields that the table needs
       (about 8 s more on projectured by the probe; it needs a change of the
@@ -4129,7 +4152,7 @@ Each measure runs on the generated project, for stock and for our build, in
       process from the image (about 6 s).
 
       The parts:
-      - [ ] X1. A copy leaves the output mode (`src/replay.jl`), with a unit
+      - [x] X1. A copy leaves the output mode (`src/replay.jl`), with a unit
             test. The gate of the command gets a constant that asks for the
             mode: without the correction, the check of the stored results
             names it in the process from the image.
@@ -4137,6 +4160,16 @@ Each measure runs on the generated project, for stock and for our build, in
             final form is in `a8f2e39`). Open again 2026-11-28: the measure
             found a fault of this part (the object ids, the facts below). The
             repair is E7, with a unit test and a new step of the gate.
+            The repair is built 2026-11-29 (CompilerServer.jl `b5700e9`). In a
+            worktree of its own (6 cores, a load of 6 on the machine): 270
+            unit tests pass; the gate of the command with the code of before
+            the repair fails at its new step with the refusal of fault 1 ("C3
+            part3.jl:156 gate_reads_two: its evaluation in the program of
+            before the edit defines other methods than the program holds for
+            it"), and with the repair it passes each of its builds. The four whole
+            images from the image of before take 24.8 s, 17.5 s, 16.5 s and
+            17.0 s.
+            Done 2026-11-29: each gate of X3 passes with the repair.
       - [x] X2. The manifest names its image, and a process from that image
             takes the parts of the manifest (`src/store.jl`,
             `src/provider.jl`, `src/image.jl`, `src/executable.jl`), with unit
@@ -4144,10 +4177,22 @@ Each measure runs on the generated project, for stock and for our build, in
             it took in this way.
             Done 2026-11-27 (CompilerServer.jl `a8f2e39`). 269 unit tests
             pass.
-      - [ ] X3. The gates: the unit tests, the gate of the command, the
+      - [x] X3. The gates: the unit tests, the gate of the command, the
             changes gate with the three checks and with the rules alone, the
             cases gate, and the two gates of the image writer.
             Open again 2026-11-28: each gate runs again with the repair E7.
+            Done 2026-11-29 with E7 and E8 (CompilerServer.jl `5a42500`; one
+            job with 6 cores and a cap of 13 GB, 37 minutes, a load of 2 to 7
+            on the machine; the largest memory of the job 12.5 GB): 282 unit
+            tests pass; the gate of the command passes each of its builds,
+            and its four whole images from the image of before take 21.0 s,
+            16.6 s, 16.2 s and 16.7 s; the changes gate passes with the three
+            checks and with the rules alone; the cases gate passes (57 cases,
+            44 applied, 13 refused, no fault); the gate of the image of a
+            loaded process and the gate of a system image with parts pass.
+            The line of the gate for a base folder with no state now names
+            the reason of each process ("the process from the image of before
+            wrote no image: the process failed: ...").
             The run of 2026-11-27 (CompilerServer.jl `a8f2e39`): 269 unit tests
             pass; the gate of the command passes its 20 builds; the changes
             gate on the small test project passes with the three checks and
@@ -4244,16 +4289,39 @@ Each measure runs on the generated project, for stock and for our build, in
         program of before holds no method for it. The same apply with the
         whole process outside the output mode applies the 6 expressions. The
         gate of the command did not have such an edit. The repair is E7.
-      - Fault 2 of the first run, cause not found yet: after the refusal the
+      - Fault 2 of the first run, cause not found: after the refusal the
         command loaded the sources, as D7 of step SW says, and the loaded
-        process wrote no image. It ended after about 950 s with the exit code
-        0 and no archive; the command ended with an error. Its largest
-        process had 12.7 GB, and a loaded process that writes its image has
-        15.8 GB, so it stopped at the save. The job had no kill for memory.
-        The next build removed the logs. `image_save` does not check the
-        answer of `fork`: when the fork fails, the wait answers at once, the
-        status is 0, and no line says why. The swap of the machine was full
-        at that time. The build runs again with the logs kept.
+        process wrote no image. The command ended with an error after 999 s.
+        Its message did not name the exit code of the process, and the next
+        build removed the logs. What the numbers of the job say: the
+        processes of the build used 919 s of processor time, which is the
+        process of the changes, the process from the image and a loaded
+        process up to the end of its prepare (837 s in the first build); the
+        largest process had 12.7 GB, and a loaded process whose fork writes
+        the image has 15.8 GB; the memory of the job did not rise as it does
+        in a save. So the process stopped at the start of the save. The job
+        had no kill for memory, and it was far from its cap. The next build,
+        20 minutes later, loaded the same sources with the same store and
+        wrote its image (1,360 s), so the sources and the store are not the
+        cause. The swap of the machine was full, and the load went from 4 to
+        35 in those minutes. Two faults of the code hide such a cause, and
+        E8 repairs both: `image_save` did not check the answer of `fork`
+        (with no fork, the wait answers at once with the status 0), and the
+        loaded process ended with the low byte of the status of the wait
+        (0 for a fork with the exit code 1).
+        Found 2026-11-29: the job had 13.7 GB of memory in the first seconds
+        of the next build, and 3 to 4 GB five and ten minutes later. That
+        suggests that the fork that writes the image still ran when the
+        command had ended: the loaded process ended while its fork worked,
+        because a signal ended it or because its wait ended early. The
+        machine runs `earlyoom -m 10,5 -s 10,5`: with a full swap it sends
+        SIGTERM to the process with the most memory when less than 10 % of
+        the memory (6.3 GB) is available, and the loaded process is such a
+        process. The log of that service needs the rights of an
+        administrator, so this cause is likely and not proved. E8 covers both
+        ways: the error names the exit code of a process that a signal ended
+        (143 for SIGTERM), the wait repeats, and the fork ends with its
+        parent.
       - The check of the records by the manifest of the image, by the code of
         the package in a process from the image of projectured (a probe,
         2026-11-28, one core, a load of 25 to 60 on the machine, so the wall
