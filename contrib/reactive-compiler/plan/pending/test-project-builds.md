@@ -4217,8 +4217,11 @@ Each measure runs on the generated project, for stock and for our build, in
             outside the jobs hold about 26 to 34 GB of the 62.5 GB: an IDE
             process with 7 GB, the editors, the sessions, the processes of
             the second account. So the measure needs memory that only the
-            owner can free. The job waits again (at most 48 hours, a time
-            bound of 4 hours).
+            owner can free. The owner, 2026-11-30: "I'm doing a lot of stuff
+            now in the background now, so this should wait." So no job of
+            the measure waits or runs now: the wait of the job is stopped,
+            and the measure starts when the owner says that the machine is
+            free.
             The measure can not take the build of the first run: the image of
             the base folder holds the code of the package of its build (the
             process from the image takes the package as a root module of the
