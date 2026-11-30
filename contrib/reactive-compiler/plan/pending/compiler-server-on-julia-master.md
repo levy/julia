@@ -523,12 +523,30 @@ no machine code):
   method cache, and a later lookup crashes in `jl_lookup_cache_type_`. The
   install takes the specialization of the method for exactly the types
   (`Base.specialize_method`), with no dispatch.
-- On master, `Serialization` breaks a type that holds the type variable of a
-  struct, as the signature of an inner constructor `S{T}(x) where T` does: it
-  reads back with a free `T`. Julia 1.13.1 reads it back right. The key of a
-  method has its place, and the compile reads its store back and takes out
-  what does not read back the same. Two constructor records still go (about
-  0.12 s of JIT compile).
+  The exact forms, from a session on the faults of stock Julia (2026-11-30;
+  the same on 1.12.7, 1.13.1, 1.13.4 and the nightly 1.15.0-DEV.1070): a
+  signature that is a `UnionAll` (`Tuple{T} where T`, the signature of a
+  generic method) ends the process with a segmentation fault, which no
+  `catch` gets. An argument type that is a `Union` gives no error, and later
+  calls run a wrong method (with `f(x)` and `f(x::Int)`, after
+  `Base.method_instance(f, Tuple{Union{Int, Float64}})` the call `f(1)` runs
+  `f(x)`). An abstract argument type that is no `Union` does no harm. The
+  package source calls `Base.method_instance` only with two fixed concrete
+  signatures. The gate `test/gates/apart_kernel.jl` calls it for each
+  signature of a list; the list of today (315 signatures) has no such form,
+  and the gate now leaves such a signature out.
+- `Serialization` breaks a type that holds the type variable of a struct: it
+  reads back with a free `T`. The signature of the default constructor of a
+  struct with a parameter is such a type (`Tuple{Type{A{T}} where T, Any}`).
+  An inner constructor `S{T}(x) where T` has a variable of its own and reads
+  back right. Corrected 2026-11-30 by the same session: the note here named
+  the inner constructor and said "Julia 1.13.1 reads it back right"; 1.12.7,
+  1.13.1 and the nightly all give the same result (JuliaLang/julia #65362).
+  The store has a codec of its own since then, which reads the key of each
+  of 38,515 methods of one process back (CompilerServer.jl `211b745`). The
+  key of a method has its place, and the compile reads its store back and
+  takes out what does not read back the same. Two constructor records still
+  go (about 0.12 s of JIT compile).
 - A method key with only the signature finds a method defined again with
   another body, and the check of the edges then passes with old code. The key
   holds the hash of the compressed source of the definition, which is the
