@@ -3976,6 +3976,20 @@ Each measure runs on the generated project, for stock and for our build, in
         selection after the step (482 s). The loaded process of a first
         build still runs the step for each method (500 of its 879 s), as a
         stock build of a system image of projectured does.
+      - The cause of that step time, from a session on the faults of stock
+        Julia (2026-11-30; the owner created the issue JuliaLang/julia
+        #65360). The time is not in a walk of the methods. It is in the
+        order of the matches of one lookup (`sort_mlmatches`), because the
+        declared signatures `(::Type{<:S_i})` of such a function all meet
+        at `Type{Union{}}`. One more method `f(::Type{Union{}})` removes
+        it. On the Julia of CompilerServer.jl (1.15.0-DEV.911, one core, a
+        load of 1 to 2), for a function with 400 such methods: the step
+        takes 12.7 s without that method and 0.0011 s with it; with 800
+        methods and that method 0.0022 s. On Julia 1.13.1 that method does
+        not help (the measure of that session). Nobody measured this on
+        projectured. It adds a method to each such function of projectured,
+        so the owner decides. If it holds there, the loaded process of a
+        first build loses about 500 of its 879 s.
       - What the driver makes new in such a process, by a probe on the image
         of projectured: its three passes take 1 s. The 55,000 to 72,000
         "new" code instances of its count are functions with a constant
