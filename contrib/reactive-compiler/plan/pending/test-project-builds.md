@@ -4509,10 +4509,43 @@ Each measure runs on the generated project, for stock and for our build, in
             `fork` holds them with no copy of the memory. The time of a fork
             of the process on the image of projectured, and the time of the
             loop while the copy lives.
-      - [ ] Y8. The design in section 11.6, with a diagram of the process:
+      - [x] Y8. The design in section 11.6, with a diagram of the process:
             where the check runs, who holds the content of before, who finds
             the owner, the classes, the way back to the whole image, the
             gates, and what stays open.
+            Done 2026-12-01 (CompilerServer.jl `b160349`,
+            `docs/diagrams/written-pages-check.svg`). The numbers of Y6 and
+            Y7 are not in it yet. The decisions that the assistant proposes:
+            - The check runs in the process of the changes, around the
+              evaluations of the apply, and only when the queue holds an
+              evaluation again that the file does not carry by its kind
+              today (X, D2, E1). Each other edit runs as today.
+            - A copy of the process by `fork` holds the content of before
+              (the way of the trial, `rc_in_fork`), and the soft-dirty bits
+              name the pages.
+            - The owner of a word comes from an owner map: a walk over the
+              typed fields of the tables of the runtime, made one time for
+              each image by the results process, with each range by its
+              place in the image. A word in no range gives the whole image.
+            - One more accepted class than the rule names: the state of this
+              package, because the apply writes its own ledgers. Not probed.
+            - A process that can not fork, and a kernel with no such bits,
+              give the whole image, as today.
+            - The file of changes gets no new kind of content.
+            Found in the design, and open:
+            - The check does not see a write into memory outside the image.
+              An `__init__` function that gives a list of the image a new
+              store at the start of the process makes such memory. The
+              carried kinds of today have the same limit.
+            - The counter of the generated names of a module is a word that
+              the loop changes and that the file does not carry, also for a
+              new method with a closure today.
+            - A name that leaves. The runtime can take an export back
+              (`Base.set_binding_visibility!`, stock Julia 1.14), the package
+              does it for a name that leaves an `export` line, and the file
+              carries it. The part that is not there: which names a
+              statement exported before the edit and not after it. The trial
+              refuses such an edit today (`rc_trial_parts!`).
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
