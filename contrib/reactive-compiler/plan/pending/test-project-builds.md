@@ -2535,10 +2535,24 @@ Each measure runs on the generated project, for stock and for our build, in
               before an evaluation: a new line of one expression can be an
               old line of another. An expression that is evaluated again as it
               is loses its docstrings just before its evaluation.
-            - The signature of a method with a type variable is a new object
-              at each evaluation, so stock `doc!` adds a second docstring
-              where it must replace one. The removal by place takes the key
-              of the store itself.
+            - Stock `doc!` adds a second docstring where it must replace one,
+              when the signature of the method is equal but not `===`. The
+              removal by place takes the key of the store itself, so it does
+              not depend on this.
+              Corrected 2026-11-30, from a session on the faults of stock
+              Julia: the note here said "a new object at each evaluation",
+              which is too wide. `===` on two signatures compares their
+              structure and the names of their type variables. On the Julia
+              of CompilerServer.jl (1.15.0-DEV.911), two evaluations of one
+              text give two objects that are `===`, for a named variable and
+              for a variable with no name (`#s5` in both). The signatures
+              are `==` and not `===` when the variable has another name
+              (`where T`, then `where S`) or the signature another spelling
+              (`<:Real`, then `where T<:Real`). On 1.12 and 1.13 a variable
+              with no name also differs between a cache file and a session
+              (`#s3` and `#s7`, the measure of that session). The cause is
+              the open issue JuliaLang/julia #58630: the store of the
+              docstrings is an `IdDict` keyed by the signature.
             - Limits: a docstring that a macro of the project makes records
               the place of the macro; the file of changes does not carry a new
               line of a docstring.
