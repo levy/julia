@@ -4207,6 +4207,27 @@ Each measure runs on the generated project, for stock and for our build, in
             The first run, 2026-11-28 15:10 to 16:42 (CompilerServer.jl
             `a8f2e39`; the job waited 21 hours for a cap of 30 GB), found two
             faults (the facts below). The measure runs again with the repair.
+            The second run did not start (2026-11-29 03:30 to 2026-11-30
+            03:30, CompilerServer.jl `5a42500`): its job waited 24 hours for
+            memory, and the wait ended. A job with a cap of 30 GB starts when
+            36 GB of memory are available (the cap and the reserve of 6 GB of
+            `bounded-run`). In those 24 hours the machine had at most 28.6 GB
+            available, and at most 24.0 GB in the two hours with only one
+            small job of another session (a cap of 9 to 14 GB). The processes
+            outside the jobs hold about 26 to 34 GB of the 62.5 GB: an IDE
+            process with 7 GB, the editors, the sessions, the processes of
+            the second account. So the measure needs memory that only the
+            owner can free. The job waits again (at most 48 hours, a time
+            bound of 4 hours).
+            The measure can not take the build of the first run: the image of
+            the base folder holds the code of the package of its build (the
+            process from the image takes the package as a root module of the
+            image), so the print of the package is an input of the build, and
+            a build with the code of now starts with a first build. A
+            smaller cap is not enough: the job of the first run reached
+            27.1 GB in its first build and 29.3 GB in its whole image from
+            the sources, and the last build of the second run is such an
+            image.
       - [ ] X5. The documents: `docs/architecture.md`, `STATUS.md`.
             The mechanism, the probes and the numbers of the small test
             project are in both (CompilerServer.jl `85ed865`). The table of
