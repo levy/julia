@@ -4409,6 +4409,10 @@ Each measure runs on the generated project, for stock and for our build, in
       - On "Do I probe this way: the compare of names that the package does
         today carries the change, and a check of the written memory pages
         proves that the loop wrote nothing else?": "Yes, probe it".
+      - On "Do I design the check with this rule: a changed word is accepted
+        when its owner is a compiler cache or a table that the compare of
+        names reads, and any other owner gives the whole image?"
+        (2026-12-01): "Yes, design it with that rule".
 
       The probe. It is a script, with no change of the package. Its four
       questions: (1) does the operating system name each page of the image
@@ -4482,9 +4486,33 @@ Each measure runs on the generated project, for stock and for our build, in
             a job starts with 19 GB. The run on the image of projectured
             covers the loop and the image; it does not cover the check in a
             copy of the process of the changes.
-      - [ ] Y5. The answers in section 11.6 and in `STATUS.md`, and the next
+      - [x] Y5. The answers in section 11.6 and in `STATUS.md`, and the next
             question to the owner.
-            The answers are in section 11.6 (CompilerServer.jl `e0303ec`).
+            Done 2026-11-30: the answers are in section 11.6 (CompilerServer.jl
+            `e0303ec`), and the report went to the owner with the question of
+            the rule.
+
+      The design of the check, with the rule of the owner (2026-12-01). The
+      parts are proposed by the assistant. No part changes `src/`.
+
+      - [ ] Y6. A strict way to the owner of a word. The search for pointers
+            of the probe can name a wrong owner, so a build can not accept a
+            word by it. The way to test: a walk over the typed fields of the
+            tables of the runtime (each method, method instance, code
+            instance, type name, the method table, each module, binding and
+            docstring) gives the address range of each object that the rule
+            accepts. Does each word of the 13 cases fall into such a range,
+            and each word of the data of a global into none? The count of the
+            ranges and the time of the walk on the image of projectured.
+      - [ ] Y7. The content of before. The check needs the bytes of each
+            written page from before the evaluation. A copy of the process by
+            `fork` holds them with no copy of the memory. The time of a fork
+            of the process on the image of projectured, and the time of the
+            loop while the copy lives.
+      - [ ] Y8. The design in section 11.6, with a diagram of the process:
+            where the check runs, who holds the content of before, who finds
+            the owner, the classes, the way back to the whole image, the
+            gates, and what stays open.
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
