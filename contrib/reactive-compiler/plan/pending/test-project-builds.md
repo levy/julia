@@ -4389,6 +4389,53 @@ Each measure runs on the generated project, for stock and for our build, in
         0.45 s against 1.36 s; 24 MB against 122 MB), so it would save about
         9 s more. It is not in this step.
 
+- [ ] **SY. An edit that makes a statement give another result** (the owner,
+      2026-11-30: "Yes, start the design of item 2", where item 2 of the list
+      of what a switch from the merged branch needs is "seconds, not minutes,
+      for an edit that needs the whole image"). A design with the owner, one
+      question for each message. The facts, the options and a diagram are in
+      section 11.6 of `docs/architecture.md` of the package.
+
+      The answers of the owner (2026-11-30):
+      - On the scope, an exported name that comes and one that leaves: "yes,
+        the first two row is ok for now".
+      - "but there's the overlay write option, did you forget about that?
+        there are different ways to write a binary". The section sets the
+        overlay of the merged branch beside the file of changes.
+      - "wait, how about storing the names with reflection after each compile
+        ourselves and compare that?" The file of changes does this compare
+        now (`changes_new_shown`). The part that is not there is the proof
+        that the statement wrote nothing else.
+      - On "Do I probe this way: the compare of names that the package does
+        today carries the change, and a check of the written memory pages
+        proves that the loop wrote nothing else?": "Yes, probe it".
+
+      The probe. It is a script, with no change of the package. Its four
+      questions: (1) does the operating system name each page of the image
+      that the process wrote; (2) which objects differ after the loop runs
+      again, and of which kinds; (3) can the package tell what the statement
+      wrote from what the runtime wrote for itself; (4) how long does the
+      compare take for an image of 1 GB. The parts are proposed by the
+      assistant.
+
+      - [ ] Y1. The script: a process from an image of the small test
+            project, the pages of the image that a statement writes by the
+            soft-dirty bits of Linux and by a compare of the bytes with a
+            copy, and the object of each word that differs.
+      - [ ] Y2. The runs, each in a process of its own: an empty statement; a
+            run of the garbage collector; the loop with no new name; the loop
+            with a new exported name; the loop with a new name and a `push!`
+            into a list of the image; a first call of a function.
+      - [ ] Y3. The times for the image of the small test project and for
+            1 GB of memory: the clear of the bits, the read of the bits, the
+            compare.
+      - [ ] Y4. The same on a build of the small test project that has the
+            loop in its sources, through the process of the changes of the
+            package, with the object log of the image. It needs a first
+            build, in a job of 13 GB.
+      - [ ] Y5. The answers in section 11.6 and in `STATUS.md`, and the next
+            question to the owner.
+
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
         lines it reached.
