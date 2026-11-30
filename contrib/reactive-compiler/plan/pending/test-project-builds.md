@@ -4418,23 +4418,73 @@ Each measure runs on the generated project, for stock and for our build, in
       compare take for an image of 1 GB. The parts are proposed by the
       assistant.
 
-      - [ ] Y1. The script: a process from an image of the small test
+      - [x] Y1. The script: a process from an image of the small test
             project, the pages of the image that a statement writes by the
             soft-dirty bits of Linux and by a compare of the bytes with a
             copy, and the object of each word that differs.
-      - [ ] Y2. The runs, each in a process of its own: an empty statement; a
+            Done 2026-11-30: `/var/tmp/cs-probe-pages/pg_probe.jl`. The
+            image has no index of its objects in the process, and a search
+            for a header before a word gave wrong objects (much of the image
+            is raw data). So the script lists each word of the image that
+            holds an address of the image: the start of the thing that holds
+            an address is the greatest such pointer that is not above it,
+            and the holders of that pointer are the owners.
+      - [x] Y2. The runs, each in a process of its own: an empty statement; a
             run of the garbage collector; the loop with no new name; the loop
             with a new exported name; the loop with a new name and a `push!`
             into a list of the image; a first call of a function.
-      - [ ] Y3. The times for the image of the small test project and for
+            Done 2026-11-30, with four more cases on the small test project
+            (a store into an item of a list, a new function, a new function
+            with a docstring, a global variable of the session) and three on
+            the image of projectured of the last measure
+            (`/var/tmp/projectured-julia-sn-depot/command/app.build/base/sys.so`,
+            a mapping of 821 MB) with the loop of `KernelModule.jl` from its
+            source file: the loop again; the loop after a new `export` in
+            `AgentModule`; the same with a `push!` into
+            `DocumentModule._VECTOR_PROTOCOL`. The process on projectured has
+            1.9 GB at most and takes 6 to 7 s.
+            - In each of the 13 cases no page whose bytes differ is without
+              the bit.
+            - The loop of projectured: 142 to 147 pages with the bit, 57 to
+              64 pages that differ, 75 to 85 words, of 210,268 pages. The
+              small test project: 72 to 75 pages with the bit, 52 to 54 that
+              differ, 69 to 75 words, of 48,021 pages. The loop writes this
+              also with no new name, because each evaluation makes the
+              closure type of its generator and its methods again.
+            - Each word has an owner in one of three classes: a cache or an
+              edge list of the compiler; a table that the looks read (the
+              definitions of the method table, the tables of a module, a
+              binding, the store of the docstrings); the data of a global of
+              the program. Only the cases with a `push!` or a store into a
+              list have a word of the third class (1 to 4 words). The type
+              of the object does not tell the class: a `Vector{Any}` is in
+              the first class and in the third.
+            - A write into an object that the session made changes no page
+              of the image.
+      - [x] Y3. The times for the image of the small test project and for
             1 GB of memory: the clear of the bits, the read of the bits, the
             compare.
+            Done 2026-11-30, one process on one core, a machine load of 3.5
+            to 4. The image of projectured: the clear 4.4 to 4.7 ms, the
+            read 6 to 8 ms, the loop 13 to 23 ms, a compare of each page
+            with a copy 44 ms, the copy 105 ms. The small test project: 1.2,
+            2 to 3, 7 to 8, 10 and 25 ms. A plain array of 1 GiB: the clear
+            4.6 ms, the read 10.6 ms, the compare of each page 55.6 ms, of
+            the pages with the bit only 0.1 ms, a checksum of each page
+            112 ms, a copy 133.5 ms, one pass that finds the words that hold
+            one of 500 addresses 146 ms with a bit table and 2.2 s with a
+            plain search.
       - [ ] Y4. The same on a build of the small test project that has the
             loop in its sources, through the process of the changes of the
             package, with the object log of the image. It needs a first
             build, in a job of 13 GB.
+            Not run on 2026-11-30: the machine had 11 GB available, and such
+            a job starts with 19 GB. The run on the image of projectured
+            covers the loop and the image; it does not cover the check in a
+            copy of the process of the changes.
       - [ ] Y5. The answers in section 11.6 and in `STATUS.md`, and the next
             question to the owner.
+            The answers are in section 11.6 (CompilerServer.jl `e0303ec`).
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
