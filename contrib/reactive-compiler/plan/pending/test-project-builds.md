@@ -4794,12 +4794,14 @@ Each measure runs on the generated project, for stock and for our build, in
             image had none).
       - The parts of a build. The owner, 2026-12-01: "Yes, build the new
         parts on the small test project". The code of Z3 to Z6 and the gate
-        of Z7 are written in the worktree of the package (2026-12-01,
-        10:45), with no commit yet: the unit tests and the gates wait for
-        room on the machine (job `sz-check`, 13 GB, 6 cores:
-        `/var/tmp/cs-project-run/sz_check.sh all`). A part gets its mark
-        when its check passes.
-        - [ ] Z3. An application for a project: its dependencies are the
+        of Z7 are in the package (CompilerServer.jl `a8cd072`, 2026-12-01).
+        The checks passed in the fourth run (2026-12-01 13:32 to 14:00, job
+        `sz-check` with 6 cores and a largest memory of 12.9 GB, machine
+        load 3.4 to 5.4): the unit tests (325 checks), the gate of the
+        project run, the gate of the executable and the gate of the file of
+        changes. The first three runs found one fault each, which Z4, Z5
+        and Z6 name.
+        - [x] Z3. An application for a project: its dependencies are the
               packages of the project file.
               Written: `project_application!` in `src/project.jl`. The
               application imports each dependency of the project file, and
@@ -4809,7 +4811,7 @@ Each measure runs on the generated project, for stock and for our build, in
               second call changes no input of a build. It needs a manifest
               of the format 2 and resolves nothing: the package does not
               depend on Pkg.
-        - [ ] Z4. The command that builds and then starts Julia with the
+        - [x] Z4. The command that builds and then starts Julia with the
               image and the arguments of the user.
               Written: `project_build`, `project_command` and `project_run`
               in `src/project.jl`, and the verb `run` of the command line
@@ -4823,7 +4825,18 @@ Each measure runs on the generated project, for stock and for our build, in
               application, with the normal build of the application
               (759 of the 1,678 s of the first build of projectured). A
               first build that makes only the image is a later part.
-        - [ ] Z5. The exchange of the small file in one step, and a new
+              A fault that the second run of the gate found: the standard
+              output of the command held a line of the normal build
+              ("PackageCompiler: bundled libraries:"). The correction: the
+              build of `project_run` prints to the standard error, so the
+              standard output holds the output of the process alone.
+              A gap that the gate shows: a build for sources that did not
+              change after the last small file makes that file again (0.86
+              to 1.0 s on the small test project; a small file took 6.8 s
+              on projectured on 2026-11-26). `executable_build` knows
+              "nothing changed" only against the image. The option
+              `--no-build` starts a process with no build.
+        - [x] Z5. The exchange of the small file in one step, and a new
               image by a rename.
               Written, and it became more than an exchange, because three
               faults were possible with one folder beside the image. A
@@ -4843,7 +4856,18 @@ Each measure runs on the generated project, for stock and for our build, in
               `executable_place_image!` gives a new image its place with one
               rename, and the files of the image before stay until the
               first file of the new image.
-        - [ ] Z6. The list of the packages of the active project that the
+              A fault that the first run of the unit tests found
+              (2026-12-01 11:51, 324 of 325 checks passed): a process that
+              looked for its file 2 times found none, while 200 builds put
+              new files. Two builds ended between its read of the link and
+              its look at the folder, and the second one removed that
+              folder. The correction: when the folder is not there and the
+              link names another folder, the program takes that one
+              (`changes_current`); the load does the same for a failure of
+              a read of a file (`changes_load_current`, with the read part
+              apart in `changes_restore`), and a failure while the link did
+              not change stays an error.
+        - [x] Z6. The list of the packages of the active project that the
               image does not hold.
               Written in another form than the design said, by decision of
               the assistant: the command can not know which packages a
@@ -4851,9 +4875,38 @@ Each measure runs on the generated project, for stock and for our build, in
               each package of its project file. So the process names each
               package that it loads at run time, by a stock callback of the
               loader (`Base.package_callbacks`, `changes_report_outside`).
-              A standard library gets no line. What a stock build process
-              does above the image is not changed; the gate has a step that
-              shows it.
+              What the gate and a probe showed (2026-12-01 12:50, the small
+              test project, `/var/tmp/cs-project-run/sz_stale.sh`; a
+              package `GenOutsideConstant` that is not in the image, with
+              `const AT_LOAD = GenLow.leaf1(3)`):
+              - before the edit, the stock load works: `AT_LOAD` is 29, and
+                Julia writes a package file;
+              - after an edit of `leaf1` (a small file), Julia accepts that
+                package file: `AT_LOAD` is 29, and a session of the sources
+                gives 35. No message. Julia accepts a package file by the
+                identities of the modules that it needs, and a module of
+                the image keeps its identity under a small file;
+              - after the edit and with no package file from before, the
+                load fails: the stock build process starts with the image,
+                loads the small file, and stops ("Method overwriting is
+                not permitted during Module precompilation");
+              - with the stock option `--compiled-modules=no`, `AT_LOAD` is
+                35: Julia evaluates the sources of the package in the
+                process, which has the edits.
+              Decision of the assistant, which the owner approved
+              (2026-12-01: "Yes, keep that decision"), against the sentence
+              "the first version makes no promise" of the design: a wrong
+              value with no message and a load that fails are not
+              acceptable, and the
+              goal of the owner for a build (2026-11-24) is the slow
+              correct way in place of a refusal. So a process with the
+              image of a build sets the option of `--compiled-modules=no`
+              at its start (`__init__`), and a package that is not in the
+              image loads from its sources in each process. The process
+              names each one. The cost: the load and the compile of such a
+              package in each process. A package file for such a package
+              that follows the small file is a later part: the small file
+              must then be a dependency that the package file records.
         - [ ] Z7. The gates: the chain of builds of the small test project
               with a process in place of the executable; one test function
               of projectured in such a process before and after an edit,
@@ -4865,6 +4918,29 @@ Each measure runs on the generated project, for stock and for our build, in
               image), and three sets of unit tests in `test/runtests.jl`.
               The gate of the executable and the gate of the file of
               changes run too, because the form of Z5 serves them.
+              Done for the small test project (2026-12-01 13:34, a job with
+              6 cores, machine load 4.4 to 5.4; the time of a command is
+              that of its whole process, with the start of Julia, the build
+              and the process that it starts):
+              - the first build: 257.7 s for the command, 255.5 s the build;
+              - no edit: 2.0 s, the build 0.55 s;
+              - the body of a leaf function: a small file, 2.7 s, the build
+                1.24 s; a new function on top of it: 2.4 s, the build
+                0.97 s;
+              - a new global variable: the whole image from the image of
+                before, 21.7 s, the build 20.2 s; a body after it: a small
+                file, 2.5 s;
+              - a process with no build after an edit prints the value of
+                the last build;
+              - 39 processes started, one each 0.25 s, while 3 builds put
+                new small files: 0 with a wrong state;
+              - two commands at the same time: each one exit code 0 with
+                the sources of now;
+              - a package that is not in the image: 28 and 56 before the
+                edits, 35 and 70 after them, as a session of the sources
+                gives; the process names it each time.
+              Open: the test function of projectured, which waits for the
+              word of the owner on the machine.
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
