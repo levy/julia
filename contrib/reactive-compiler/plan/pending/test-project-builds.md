@@ -4769,12 +4769,29 @@ Each measure runs on the generated project, for stock and for our build, in
             Not known: the start time on projectured, the code of the tests
             in the image, a process that measures the lines that run, and
             the memory that two processes share.
-      - [ ] Z2. A probe with no change of the package: plain Julia processes
+      - [x] Z2. A probe with no change of the package: plain Julia processes
             that start with the image of the application of projectured of
             the last measure (`/var/tmp/cs-probe-pages/pg_start.sh`): the
             time of a start, the packages that are loaded, and a `using` of
-            each one, with two projects. A job of 3 GB on one core; it
-            waits for room on the machine.
+            each one, with two projects.
+            Done 2026-12-01 11:49 (job `pg-start`: each number is one Julia
+            process with one thread, machine load 14; the image holds 35
+            packages of projectured and no small file):
+            - stock image, `-e nothing`: 0.08 s, largest resident 0.16 GB;
+            - the image, `-e nothing`: 0.94 s the first time, then 0.44 and
+              0.45 s; largest resident 0.81 GB;
+            - the image with the project of the application (37
+              dependencies): each dependency is in the process at its
+              start; a `using` of all 37 takes 10 to 17 ms; the process
+              with the script takes 0.51 and 0.72 s;
+            - the image with `environment/all` (128 dependencies): 39 are in
+              the process, 89 are not (test packages, example packages,
+              adapters); the process takes 0.54 and 0.55 s.
+            So the image costs 0.36 s and 0.65 GB for each process against
+            the stock image, and an image for the tests of projectured
+            needs an application with the test packages. Not shown by this
+            probe: a small file in a plain process of projectured (the
+            image had none).
       - The parts of a build. The owner, 2026-12-01: "Yes, build the new
         parts on the small test project". The code of Z3 to Z6 and the gate
         of Z7 are written in the worktree of the package (2026-12-01,
