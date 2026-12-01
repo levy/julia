@@ -10,7 +10,11 @@ defects.
 
 ## The state at the handover (2026-12-01)
 
-**Where the work is.** Each tree is clean, and nothing is pushed.
+**Where the work is.** Each tree is clean. The three branches are pushed
+(the owner, 2026-12-01: "push the three branches"): `test-project-builds` to
+`projectured/CompilerServer.jl`, and `merged-next` and `pr-linked-products`
+to `levy/julia`. A later commit needs a new word of the owner before its
+push.
 
 | what | folder | branch | commit |
 |---|---|---|---|
