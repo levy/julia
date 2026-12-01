@@ -1,8 +1,87 @@
 # Better builds and development cycles of the test project
 
-Status: proposed 2026-11-22, not started. It takes over the open steps of
+Status: in work from 2026-11-22 to 2026-12-01, not complete. The owner,
+2026-12-01: "wrap up what we have so far and make sure everything is
+committed", and "another agent and plan takes over fromhere". So no step of
+this plan starts after that day unless the owner says so. The section "The
+state at the handover" gives the state. This plan took over the open steps of
 `compiler-server-on-julia-master.md` (Step 12 T4 and Step 13) and its open
 defects.
+
+## The state at the handover (2026-12-01)
+
+**Where the work is.** Each tree is clean, and nothing is pushed.
+
+| what | folder | branch | commit |
+|---|---|---|---|
+| the package | `/home/projectured/workspace/CompilerServer.jl-test-project` | `test-project-builds` | `74d817a` |
+| this plan | `/home/projectured/workspace/julia-merged-next` | `merged-next` | the commit of this section |
+| the Julia of the package | `/home/projectured/workspace/julia-compiler-server` | `pr-linked-products` | `d7634dd080` (1.15.0-DEV.911) |
+
+- The design document is `docs/architecture.md` of the package. The numbers
+  of now are in `STATUS.md` of the package folder, which git does not track.
+- The tests use the depot `/var/tmp/julia-compiler-server-depot`. It stays
+  with the Julia tree.
+- The scripts of the probes of the sections 11.6 and 11.7 are in `docs/probe`
+  of the package. Older text of this plan names them in
+  `/var/tmp/cs-probe-pages`, which is removed.
+- No job runs, and no work folder of this plan is left under `/var/tmp`.
+
+**The steps that are done:** S1, S2, SP, SD, SE, SS, SU, SN, SW.
+
+**What works today**, on the small test project (`bench/` of the package):
+
+- `executable_build` gives the executable for the sources of now in one of
+  four ways: the first build, a file of changes beside the image, nothing,
+  or a whole image (from the image of before, or from the sources).
+- `julia -m CompilerServer run <store> --project=<dir> -- <arguments>` makes
+  that build for a project and then starts a plain Julia process with the
+  image (step SZ). A package of the project loads no package file, and the
+  process has the edits.
+
+**The checks, and how to run them.** Each one runs in a `bounded-run` job
+with 13 GB and 6 cores, with `JULIA_DEPOT_PATH=/var/tmp/julia-compiler-server-depot:`
+and the Julia of the package, from the folder of the package. All four passed
+on 2026-12-01 (13:32 to 14:00) at `a8cd072`.
+
+```
+julia --startup-file=no --project=. test/runtests.jl
+julia --startup-file=no --threads=1 --project=. test/gates/project_run.jl <work dir>
+julia --startup-file=no --threads=1 --project=. test/gates/executable.jl <work dir>
+julia --startup-file=no --threads=1 --project=. test/gates/changes.jl <work dir>
+```
+
+**What is open, and what each part waits for.**
+
+- SZ, part Z7: one test function of projectured in a process that starts
+  with the image, before and after an edit. It waits for the word of the
+  owner that the machine is free. It needs an application with the test
+  packages and a first build in a job of 30 GB.
+- SZ, a gap: a build for sources that did not change after the last file of
+  changes makes that file again (0.86 to 1.0 s on the small test project;
+  a file of changes took 6.8 s on projectured). The question to the owner,
+  whether to design a skip, has no answer.
+- SZ, later parts with no design: a first build that makes only the image;
+  a package file for a package that is not in the image; the package files
+  of the first build as the base (option 2 of the owner).
+- SX, the parts X4 and X5: the second measure on projectured. On hold by the
+  word of the owner (2026-12-01: "this should wait").
+- SY: the part Y4 needs a job of 13 GB. The two designs of section 11.6 (the
+  check of the written pages; a name that leaves an export line) are not
+  built, and a build needs the approval of the owner.
+- ST, the part T2, and S6, the part R4 (the guard of the harness on a quiet
+  machine).
+- S3, S4 and S5 have no mark. S3 and S4 hold facts that the work found.
+  S7 to S11 did not start.
+- The idea of the owner to change a package file in place: the owner put it
+  aside (2026-12-01), with no design and no probe.
+
+**The rules of the owner that the work kept.** The IDE builds move to this
+package only when it is better than the merged branch in every way
+(2026-11-22). A build does not refuse: it falls back to the slow correct way
+(2026-11-24). A new change of Julia needs the decision of the owner first.
+A process of this package that stays with about 4 GB resident is too much
+(2026-11-25). The section "Notes for the work" at the end has the rest.
 
 ## The request
 
