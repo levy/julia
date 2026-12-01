@@ -4733,6 +4733,61 @@ Each measure runs on the generated project, for stock and for our build, in
         the assistant: the start of a process in 0.3 s is a number of the
         small test project; the executable of projectured starts and
         answers in 0.9 to 1.2 s.
+        The owner (2026-12-01): "Yes, design option 1 first". The work is
+        step SZ.
+
+- [ ] **SZ. A process that starts with the image has the project** (the
+      owner, 2026-12-01: "Yes, design option 1 first", where option 1 is one
+      image of the whole project as the base, and option 2 is the package
+      files of the first build with a loader of this package). The goal: a
+      test run, a script or a session has the packages of the project with
+      the edits in seconds, with no new package file. A design with the
+      owner, one question for each message. The parts are proposed by the
+      assistant.
+      - [x] Z1. The facts of the stock loader, the two bases side by side,
+            and the design of option 1 with a diagram, in section 11.7 of
+            `docs/architecture.md`.
+            Done 2026-12-01 (CompilerServer.jl `7c303c3`,
+            `docs/diagrams/image-process.svg`). The decisions that the
+            assistant proposes:
+            - The base is the image of an application whose dependencies
+              are the packages of the project, the test packages too.
+              `executable_build` makes such an image today.
+            - A process starts with the image by `--sysimage`. Each package
+              of the image is then loaded, a `using` loads no file and
+              checks no source, and the `__init__` function of this package
+              loads the small file.
+            - One command builds for the sources of now and then starts
+              Julia with the image. A process that starts without it has
+              the sources of the last build.
+            - A new small file takes the place of the old one in one step.
+              `changes_put` removes the old folder before it moves the new
+              one today.
+            - A package that is not in the image is outside the first
+              version; the command names each one.
+            - One build at a time for a store. No change of Julia.
+            Not known: the start time on projectured, the code of the tests
+            in the image, a process that measures the lines that run, and
+            the memory that two processes share.
+      - [ ] Z2. A probe with no change of the package: plain Julia processes
+            that start with the image of the application of projectured of
+            the last measure (`/var/tmp/cs-probe-pages/pg_start.sh`): the
+            time of a start, the packages that are loaded, and a `using` of
+            each one, with two projects. A job of 3 GB on one core; it
+            waits for room on the machine.
+      - The parts of a build, not started. The owner decides.
+        - [ ] Z3. An application for a project: its dependencies are the
+              packages of the project file.
+        - [ ] Z4. The command that builds and then starts Julia with the
+              image and the arguments of the user.
+        - [ ] Z5. The exchange of the small file in one step, and a new
+              image by a rename.
+        - [ ] Z6. The list of the packages of the active project that the
+              image does not hold.
+        - [ ] Z7. The gates: the chain of builds of the small test project
+              with a process in place of the executable; one test function
+              of projectured in such a process before and after an edit,
+              when the owner says that the machine is free.
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
