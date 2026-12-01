@@ -4495,7 +4495,7 @@ Each measure runs on the generated project, for stock and for our build, in
       The design of the check, with the rule of the owner (2026-12-01). The
       parts are proposed by the assistant. No part changes `src/`.
 
-      - [ ] Y6. A strict way to the owner of a word. The search for pointers
+      - [x] Y6. A strict way to the owner of a word. The search for pointers
             of the probe can name a wrong owner, so a build can not accept a
             word by it. The way to test: a walk over the typed fields of the
             tables of the runtime (each method, method instance, code
@@ -4504,18 +4504,54 @@ Each measure runs on the generated project, for stock and for our build, in
             accepts. Does each word of the 13 cases fall into such a range,
             and each word of the data of a global into none? The count of the
             ranges and the time of the walk on the image of projectured.
-      - [ ] Y7. The content of before. The check needs the bytes of each
+            Done 2026-12-01: `/var/tmp/cs-probe-pages/pg_owner.jl`, each case
+            in a process of its own on one core, a machine load of 5. In
+            each of the 13 cases each word that differs is in a range of the
+            walk. projectured, the loop of `KernelModule.jl`: 63 words in a
+            cache of the compiler, 5 to 8 in a table that a look reads, 11
+            to 12 headers with only the bits of the collector, 1 word of the
+            counter of the generated names of `KernelModule`, and 3 words of
+            data only in the case with a `push!`. The rule refuses only the
+            cases that write the data of a global (the `push!`, the store
+            into an item of a list). The walk on the image of projectured:
+            5.48 million ranges of 4.89 million objects and lists, 386 MB of
+            the 821 MB, 1.41 to 1.42 s compiled (4.8 to 4.9 s the first
+            time, with its compile), the sort 0.26 to 0.49 s, the process
+            2.8 GB at most. The small test project: 1.37 million ranges,
+            82.8 MB of 187.6 MB, 0.30 to 0.34 s. The first run left 10 to 12
+            words with no range and 1 word at a name of `Base`: a list of
+            the runtime with a hash index holds the index as its first item
+            (`src/typemap.c`, `src/idset.c`), and the back edge list of a
+            name is a list of the compiler in each module (the loop adds a
+            back edge to `Base.getfield`). The walk reaches both now. A
+            word of the data of a global is in a range only when the global
+            holds the list itself, with a label that the rule refuses; a
+            word below it is in no range.
+      - [x] Y7. The content of before. The check needs the bytes of each
             written page from before the evaluation. A copy of the process by
             `fork` holds them with no copy of the memory. The time of a fork
             of the process on the image of projectured, and the time of the
             loop while the copy lives.
+            Done 2026-12-01: `/var/tmp/cs-probe-pages/pg_fork.jl`, one
+            process on one core, a machine load of 5. projectured (0.9 GB
+            resident): the fork 32.4 to 33.1 ms, the clear of the bits
+            3.6 ms, the loop 24.8 to 26.0 ms with the copy and 21.3 to
+            25.5 ms alone, the read of the bits 15.5 to 15.6 ms, the
+            content of before of 139 to 148 pages from the copy and the
+            compare 4.7 to 5.5 ms, the end of the copy 31.8 to 32.5 ms, all
+            113 to 115 ms; 71 to 83 words differ, as with a full copy of the
+            image. The small test project (0.3 GB): all 22 to 33 ms. The
+            image of projectured holds the package of its build, which has
+            no `rc_end_with_parent!`, so the script has the three steps of
+            the fork of the package itself.
       - [x] Y8. The design in section 11.6, with a diagram of the process:
             where the check runs, who holds the content of before, who finds
             the owner, the classes, the way back to the whole image, the
             gates, and what stays open.
             Done 2026-12-01 (CompilerServer.jl `b160349`,
-            `docs/diagrams/written-pages-check.svg`). The numbers of Y6 and
-            Y7 are not in it yet. The decisions that the assistant proposes:
+            `docs/diagrams/written-pages-check.svg`; the numbers of Y6 and
+            Y7 are in it at `fdaafea`). The decisions that the assistant
+            proposes:
             - The check runs in the process of the changes, around the
               evaluations of the apply, and only when the queue holds an
               evaluation again that the file does not carry by its kind
@@ -4531,15 +4567,18 @@ Each measure runs on the generated project, for stock and for our build, in
               package, because the apply writes its own ledgers. Not probed.
             - A process that can not fork, and a kernel with no such bits,
               give the whole image, as today.
-            - The file of changes gets no new kind of content.
+            - The counter of the generated names of a module is an
+              accepted word, and the file carries its value: the install
+              moves the counter of the program forward to it. This is the
+              one new item of the file. The file of today does not hold the
+              counter, also for a new method with a closure.
             Found in the design, and open:
             - The check does not see a write into memory outside the image.
               An `__init__` function that gives a list of the image a new
               store at the start of the process makes such memory. The
               carried kinds of today have the same limit.
-            - The counter of the generated names of a module is a word that
-              the loop changes and that the file does not carry, also for a
-              new method with a closure today.
+            - The tests ran one statement alone. The check in a build (Y4)
+              shows each owner that a real apply writes.
             - A name that leaves. The runtime can take an export back
               (`Base.set_binding_visibility!`, stock Julia 1.14), the package
               does it for a name that leaves an `export` line, and the file
