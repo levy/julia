@@ -4714,6 +4714,17 @@ Each measure runs on the generated project, for stock and for our build, in
         because the load check of a base file trusts the files below it; no
         build process of stock Julia can load a package with its changes.
         No decision, no design and no probe.
+        The owner then (2026-12-01): "it looks promising, give me a table of
+        what kind of edits would this support and with what expected times
+        to compile and load, etc". The assistant gave the kinds of the
+        change catalog with the times of the executable of today (the same
+        mechanism, with one image as the base), and named what differs with
+        package files as the base: the restore of the base files at each
+        start is not measured for projectured, and an edit that the small
+        file does not carry has no way "from the image of before" (150 to
+        170 s): the stock writer writes a package file only from a process
+        that loaded the package from its sources, so the edited package and
+        each package above it need a normal build.
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
