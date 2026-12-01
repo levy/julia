@@ -4725,6 +4725,14 @@ Each measure runs on the generated project, for stock and for our build, in
         170 s): the stock writer writes a package file only from a process
         that loaded the package from its sources, so the edited package and
         each package above it need a normal build.
+        The owner then (2026-12-01): "I like this design and the table is
+        promising", and "what's the question in more detail?" The question
+        of the assistant: which base the design takes first, the one image
+        of the whole project (the base of the executable of today) or the
+        package files of the first build. No answer yet. A correction of
+        the assistant: the start of a process in 0.3 s is a number of the
+        small test project; the executable of projectured starts and
+        answers in 0.9 to 1.2 s.
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
