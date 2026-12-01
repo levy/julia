@@ -4647,6 +4647,34 @@ Each measure runs on the generated project, for stock and for our build, in
           image carries their interaction"), and the merge must give them
           the new method. The machine code needs a new link.
         No decision, no design and no probe yet.
+      - The owner on that idea (2026-12-01): "wait with the probe, let's
+        talk about this", and: "my idea about the saving was a general
+        solution for changing a package file efficiently without rewriting
+        the whole from scratch. the idea is about rewriting certain parts of
+        the file and appending if necessary, to quickly get a new package
+        binary which stock Julia can load for any kind of change. [...]
+        This would basically remove the stock Julia change to work around
+        the 'Method overwriting is not permitted during Module
+        precompilation' error". That change is in the merged branch
+        (`jl_reactive_package_patch_owns` in `method_overwrite`, `src/gf.c`):
+        its patch file of a package replaces methods of the base file at
+        the load. The Julia branch of this package has no such change: the
+        process of the changes applies a redefinition while its
+        `incremental` option is 0, and sets the option only for the write
+        (`changes_set_option!`).
+        What the assistant answered: "any kind of change" needs the changes
+        from the memory of the process (each word that the edit wrote in an
+        object of the file, as the overlay of the merged branch and the
+        check of the written pages find them), and not from a list of known
+        kinds. The new objects come from the stock writer as a small file,
+        and a merge puts them at the end of the data of the package file.
+        Limits that the file does not remove: the apply must give the state
+        of a load of the edited sources; each file above gets a new header
+        at least, because stock Julia trusts that a file with the same build
+        id has the same content; the fields that hold a world number need a
+        rule for each type; the machine code needs a new link; the file is
+        not what a whole build writes. No probe runs. A design talk with
+        the owner, one question for each message.
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
