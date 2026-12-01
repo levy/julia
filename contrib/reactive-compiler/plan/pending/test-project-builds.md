@@ -4675,6 +4675,45 @@ Each measure runs on the generated project, for stock and for our build, in
         rule for each type; the machine code needs a new link; the file is
         not what a whole build writes. No probe runs. A design talk with
         the owner, one question for each message.
+        The owner then (2026-12-01): "let's put this aside".
+      - Another option of the owner (2026-12-01): "how about hooking into
+        Julia's package loading mechanism and use the our own store instead
+        of writing standard Julia packages? can we do that?" The facts that
+        the assistant read in `base/loading.jl` of the Julia in use (stock
+        master for each item; not run):
+        - A package that is registered as loaded is not loaded again
+          (`Base.loaded_modules`, `maybe_root_module`). So a process can load
+          a package by its own code before the first `using`. The loaded
+          process does this for sources (`rc_load_package`).
+        - `Base.CACHE_FETCH_HOOK` (stock master, pull request #62568): Julia
+          calls it when a package has no valid cache file, before it
+          compiles. The hook can only put a standard file into a cache
+          folder, and Julia checks the file as each other one. It is not
+          called in a build process.
+        - `Base.package_callbacks`: Julia calls each one after the load of a
+          package, after the `__init__` functions of that package.
+        - `jl_restore_package_image_from_file` restores a standard file at
+          any path and runs no `__init__`: it answers the modules and the
+          list of the init functions, and `Base.register_restored_modules`
+          runs them. The program loads its file of changes this way today
+          (`changes_load`).
+        - No hook gives another data format. Julia makes the objects of a
+          program by an evaluation of the sources or by a restore of a file
+          of its image format.
+        - A build process of stock Julia starts with `--startup-file=no` and
+          takes its code from its input, so no hook of a session reaches it.
+          A small file that replaces a method stops such a process ("Method
+          overwriting is not permitted during Module precompilation").
+        What the assistant answered: yes, in this form: the store keeps the
+        standard files of the first build with no change, and one small file
+        of the edits since then (the shape of the executable of today). A
+        loader of the package restores the base file of each tracked
+        package, then loads the small file, then runs the init functions.
+        Limits: only a process that starts with the hook sees the store; the
+        small file must come after each base file that it can change,
+        because the load check of a base file trusts the files below it; no
+        build process of stock Julia can load a package with its changes.
+        No decision, no design and no probe.
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
