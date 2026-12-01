@@ -25,7 +25,14 @@ defects.
 - The scripts of the probes of the sections 11.6 and 11.7 are in `docs/probe`
   of the package. Older text of this plan names them in
   `/var/tmp/cs-probe-pages`, which is removed.
-- No job runs, and no work folder of this plan is left under `/var/tmp`.
+- The first build of projectured of the last measure stays: the worktree
+  `/home/projectured/workspace/projectured-julia-sn` (a detached commit
+  `2bea48e98` of 2026-11-24) and `/var/tmp/projectured-julia-sn-depot`
+  (5.8 GB; its folder `command` holds the image). The parts X4 and Z7 and
+  the wrappers `pg_big.sh` and `pg_start.sh` of `docs/probe` use them. A new
+  first build of projectured takes about 28 minutes in a job of 30 GB.
+- No job runs. No other work folder of this plan is left under `/var/tmp`:
+  a run of a gate makes its work folder again.
 
 **The steps that are done:** S1, S2, SP, SD, SE, SS, SU, SN, SW.
 
