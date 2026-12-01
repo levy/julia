@@ -4413,6 +4413,11 @@ Each measure runs on the generated project, for stock and for our build, in
         when its owner is a compiler cache or a table that the compare of
         names reads, and any other owner gives the whole image?"
         (2026-12-01): "Yes, design it with that rule".
+      - On "Do I design it this way: before the loop of `KernelModule` runs
+        again, the build takes back each export of `KernelModule` that no
+        `export` line of `KernelModule` gives. Then the loop runs and gives
+        the exports of now, and the compare of names finds that
+        `get_clock_time` left." (2026-12-01): "Yes, design it that way".
 
       The probe. It is a script, with no change of the package. Its four
       questions: (1) does the operating system name each page of the image
@@ -4585,6 +4590,63 @@ Each measure runs on the generated project, for stock and for our build, in
               carries it. The part that is not there: which names a
               statement exported before the edit and not after it. The trial
               refuses such an edit today (`rc_trial_parts!`).
+      - [x] Y9. The design for a name that leaves, in section 11.6, with a
+            diagram of the process.
+            Done 2026-12-01 (CompilerServer.jl `3f6bf7f`,
+            `docs/diagrams/name-leaves.svg`). Not built and not tested. A
+            fact of the Julia source decides where the take back is done:
+            when the export mark of a name goes away, Julia marks as invalid
+            the code that depends on the name (`jl_module_set_visibility`).
+            So a take back of each export that a statement gave, in the
+            process of the build, makes the build compile a large part of
+            the program again. The decisions that the assistant proposes:
+            - The record of the image keeps, for each statement, the names
+              that the statement gives to its module. The results process
+              finds them in one more copy of the process for each statement
+              of a module with such marks: it takes the marks back,
+              evaluates the statement, and reads the marks that came back.
+            - A module is covered when each of its marks that no export line
+              gives comes back by a statement of that module. An edit that
+              needs a take back in a module that is not covered goes the
+              slow way of today.
+            - The take back of each such mark is done in the copy of the
+              trial. The print of the statement then shows the names of now,
+              and a statement of a module above is the next candidate by the
+              rule of today.
+            - The process of the build evaluates the statement again as
+              today, and then takes back only the names that the statement
+              gave before and does not give now, when no export line and no
+              other statement of the module gives them.
+            - The file of changes needs no new item: the compare of names
+              finds the name, and the file carries it as a removal.
+            Not known: the cost of the record for projectured, whether each
+            module of projectured is covered, and the size of what the take
+            back of one name makes invalid.
+      - An idea of the owner for a package binary (2026-12-01): "how about
+        appending the new method to the file and making the old method not
+        present in the file. [...] we could replace the method with one with
+        a different unused name and minimal body. Would this work?" The
+        facts that the assistant read in the Julia source (not run):
+        - A package file holds one list of the methods that the load makes
+          active (`extext_methods`, with a list of records beside it). A
+          method that is not in the list is in no method table. So the hide
+          needs no method with another name: the old method leaves the list.
+        - A file that holds a method and a second method with the same
+          signature stops the build of each package above it: the load makes
+          both active, and `method_overwrite` (`src/gf.c`) throws "Method
+          overwriting is not permitted during Module precompilation".
+        - The mark that a method is active (`METHOD_SIG_LATEST_WHICH`) is not
+          in the file; the load sets it. The load check (`verify_call` in
+          `Compiler/src/reinfer.jl`) refuses each compiled function with a
+          recorded callee that has no such mark. So the code that used the
+          old method is found, in the file and in the files above it.
+        - Stock Julia has no way to add an object to a package file. The
+          append is a merge of a small stock file (the file of changes) into
+          the file of the package. The file also holds the dispatch facts
+          between its own methods as data (the `interferences` sets; "the
+          image carries their interaction"), and the merge must give them
+          the new method. The machine code needs a new link.
+        No decision, no design and no probe yet.
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
