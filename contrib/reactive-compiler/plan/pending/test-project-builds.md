@@ -4775,19 +4775,79 @@ Each measure runs on the generated project, for stock and for our build, in
             time of a start, the packages that are loaded, and a `using` of
             each one, with two projects. A job of 3 GB on one core; it
             waits for room on the machine.
-      - The parts of a build, not started. The owner decides.
+      - The parts of a build. The owner, 2026-12-01: "Yes, build the new
+        parts on the small test project". The code of Z3 to Z6 and the gate
+        of Z7 are written in the worktree of the package (2026-12-01,
+        10:45), with no commit yet: the unit tests and the gates wait for
+        room on the machine (job `sz-check`, 13 GB, 6 cores:
+        `/var/tmp/cs-project-run/sz_check.sh all`). A part gets its mark
+        when its check passes.
         - [ ] Z3. An application for a project: its dependencies are the
               packages of the project file.
+              Written: `project_application!` in `src/project.jl`. The
+              application imports each dependency of the project file, and
+              the package of the project file when it is one. Its manifest
+              is that of the project with each path made absolute. The
+              function writes a file only when its text differs, so a
+              second call changes no input of a build. It needs a manifest
+              of the format 2 and resolves nothing: the package does not
+              depend on Pkg.
         - [ ] Z4. The command that builds and then starts Julia with the
               image and the arguments of the user.
+              Written: `project_build`, `project_command` and `project_run`
+              in `src/project.jl`, and the verb `run` of the command line
+              (`julia -m CompilerServer run <store_dir> --project=<dir>
+              [--workload=<file>] [--statements=<file>] [--no-build] --
+              <arguments of julia>`). One build at a time: the build holds
+              a lock of the system on a file of the store (`flock`), which
+              the system frees when the process ends in each way.
+              Not done, by decision of the assistant for the first version:
+              the build of a project is the whole `executable_build` of its
+              application, with the normal build of the application
+              (759 of the 1,678 s of the first build of projectured). A
+              first build that makes only the image is a later part.
         - [ ] Z5. The exchange of the small file in one step, and a new
               image by a rename.
+              Written, and it became more than an exchange, because three
+              faults were possible with one folder beside the image. A
+              program reads three files by their paths, so an exchange of
+              the folder between two reads gives it the files of two
+              builds. A program that started with the image of before reads
+              its file some time after a new image got the path, and it
+              then found no file: the image of before with no edit. And a
+              new image beside the file of the image before it gave an
+              error. The form now (`src/changes.jl`): the folder
+              `<image>.changes` holds a folder `<identity>.<n>` for each
+              file and a link `<identity>` to the file of now, where the
+              identity is that of the image. A program resolves the link of
+              the identity of its image one time. `changes_put` makes the
+              new folder and puts the link in place with one rename
+              (`Base.rename`), and it keeps the folder of the file before.
+              `executable_place_image!` gives a new image its place with one
+              rename, and the files of the image before stay until the
+              first file of the new image.
         - [ ] Z6. The list of the packages of the active project that the
               image does not hold.
+              Written in another form than the design said, by decision of
+              the assistant: the command can not know which packages a
+              process will load, and the application of a project holds
+              each package of its project file. So the process names each
+              package that it loads at run time, by a stock callback of the
+              loader (`Base.package_callbacks`, `changes_report_outside`).
+              A standard library gets no line. What a stock build process
+              does above the image is not changed; the gate has a step that
+              shows it.
         - [ ] Z7. The gates: the chain of builds of the small test project
               with a process in place of the executable; one test function
               of projectured in such a process before and after an edit,
               when the owner says that the machine is free.
+              Written: `test/gates/project_run.jl` (the first build, no
+              edit, two files of changes, the whole image, a file after it,
+              a process with no build, processes that start while builds
+              run, two commands at the same time, a package outside the
+              image), and three sets of unit tests in `test/runtests.jl`.
+              The gate of the executable and the gate of the file of
+              changes run too, because the form of Z5 serves them.
 
 - [ ] **S7. The selection of tests and the test builds.**
       - Record what each test ran, once for each full run: the methods whose
