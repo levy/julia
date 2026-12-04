@@ -466,18 +466,29 @@ jl_install_objects_impl(jl_array_t *objects, jl_array_t *functions, jl_array_t *
 {
     auto &JIT = *jl_ExecutionEngine;
     orc::JITDylib &JD = JIT.createJITDylib("jl_installed");
+    // An object of `jl_emit_object` gets the task of its thread as the code of
+    // an image does: through the slots `jl_pgcstack_func_slot`,
+    // `jl_pgcstack_key_slot` and `jl_image_tls_offset`. An image defines them,
+    // and its loader fills them. The objects of an install are in no image, so
+    // the JITDylib of the install defines the names as slots of the runtime,
+    // with the values that the loader gives the slots of an image.
+    static jl_get_pgcstack_func_t pgcstack_func_slot;
+    static uintptr_t pgcstack_key_slot;
+    static_assert(sizeof(jl_pgcstack_key_t) <= sizeof(pgcstack_key_slot), "TLS key doesn't fit its slot");
+    jl_pgcstack_getkey(&pgcstack_func_slot, (jl_pgcstack_key_t*)&pgcstack_key_slot);
     orc::SymbolMap existing;
+    existing[JIT.mangle("jl_pgcstack_func_slot")] = {orc::ExecutorAddr::fromPtr(&pgcstack_func_slot), JITSymbolFlags::Exported};
+    existing[JIT.mangle("jl_pgcstack_key_slot")] = {orc::ExecutorAddr::fromPtr(&pgcstack_key_slot), JITSymbolFlags::Exported};
+    existing[JIT.mangle("jl_image_tls_offset")] = {orc::ExecutorAddr::fromPtr(&jl_tls_offset), JITSymbolFlags::Exported};
     for (size_t k = 0; k < jl_array_nrows(externals); k++) {
         jl_svec_t *entry = (jl_svec_t *)jl_array_ptr_ref(externals, k);
         void *addr = jl_unbox_voidpointer(jl_svecref(entry, 1));
         existing[JIT.mangle(jl_string_data(jl_svecref(entry, 0)))] = {
             orc::ExecutorAddr::fromPtr(addr), JITSymbolFlags::Exported | JITSymbolFlags::Callable};
     }
-    if (!existing.empty()) {
-        if (auto Err = JD.define(orc::absoluteSymbols(std::move(existing)))) {
-            jl_safe_printf("jl_install_objects: %s\n", toString(std::move(Err)).c_str());
-            return -1;
-        }
+    if (auto Err = JD.define(orc::absoluteSymbols(std::move(existing)))) {
+        jl_safe_printf("jl_install_objects: %s\n", toString(std::move(Err)).c_str());
+        return -1;
     }
     size_t nobjects = jl_array_nrows(objects);
     for (size_t k = 0; k < nobjects; k++) {
