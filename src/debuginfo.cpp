@@ -1504,20 +1504,75 @@ static DW_EH_PE parseCIE(const uint8_t *Addr, const uint8_t *End) JL_NOTSAFEPOIN
     return DW_EH_PE_absptr;
 }
 
-void register_eh_frames(uint8_t *Addr, size_t Size)
+// libunwind keeps the entries that _U_dyn_register gives it in a list, and
+// walks that list for each frame that it unwinds: it uses the first entry,
+// from the newest, whose range holds the address. An entry for each object
+// makes the cost of each frame grow with the number of objects that the JIT
+// linked. So the objects that the memory manager placed one after the other
+// share one entry, a region, and an object gets its own entry only when it
+// can not join a region.
+//
+// A stack walk on another thread reads the entries with no lock. So a region
+// never moves its start, its segbase or its table: an object writes its rows
+// after the last row, and then the region publishes the new length of its
+// table and then its new end.
+
+namespace {
+
+// The code of one function that an FDE describes, and that FDE.
+struct EHFrameFunction {
+    uintptr_t start;
+    uintptr_t end;
+    const char *fde;
+};
+
+struct UnwindRegion {
+    unw_dyn_info_t *di;
+    unw_table_entry *table;
+    size_t nrows;
+    size_t capacity;
+};
+
+// A range of addresses that holds one or more of our entries of libunwind.
+// The ranges of two claims never overlap, and a region grows only over
+// addresses that no claim holds: a region that grew over an older entry
+// would hide it.
+struct UnwindClaim {
+    uintptr_t end;
+    // The region that starts at the start of the claim and can grow at its
+    // end. Its `di` is null when no region can grow at the end of the claim.
+    UnwindRegion region;
+};
+
+}  // anonymous namespace
+
+// The number of rows that a region can hold: a table of 128 KiB. One block of
+// the memory manager holds about 3,500 small functions.
+static constexpr size_t unwind_region_rows = 1 << 14;
+// The largest gap between the code of two objects that a region grows over.
+// The objects of one block of the memory manager lie closer than that, and a
+// larger gap can hold code that another library registered with libunwind.
+static constexpr uintptr_t unwind_region_max_gap = 1 << 16;
+
+// Writes the rows of `functions` in `table` from row `first`. The offsets are
+// relative to the start and to the segbase of `di`.
+static void write_unwind_rows(const unw_dyn_info_t *di, unw_table_entry *table, size_t first,
+                              ArrayRef<EHFrameFunction> functions) JL_NOTSAFEPOINT
 {
-    // System unwinder
-    jl_profile_atomic([&]() JL_NOTSAFEPOINT {
-        __register_frame(Addr);
-    });
+    for (size_t i = 0; i < functions.size(); i++) {
+        table[first + i].start_ip_offset =
+            safe_trunc<int32_t>((intptr_t)functions[i].start - (intptr_t)di->start_ip);
+        table[first + i].fde_offset =
+            safe_trunc<int32_t>((intptr_t)functions[i].fde - (intptr_t)di->u.rti.segbase);
+    }
+}
 
-    // Now first count the number of FDEs
-    size_t nentries = 0;
-    processFDEs((char*)Addr, Size, [&](const char*) JL_NOTSAFEPOINT { nentries++; });
-    if (nentries == 0)
-        return;
-
-    // Our unwinder
+// Registers a new entry for `functions`, whose table has room for `capacity`
+// rows.
+static UnwindRegion make_unwind_entry(uint8_t *Addr, ArrayRef<EHFrameFunction> functions,
+                                      uintptr_t start_ip, uintptr_t end_ip,
+                                      size_t capacity) JL_NOTSAFEPOINT
+{
     unw_dyn_info_t *di = new unw_dyn_info_t();
     // In a shared library, this is set to the address of the PLT.
     // For us, just put 0 to emulate a static library. This field does
@@ -1528,16 +1583,104 @@ void register_eh_frames(uint8_t *Addr, size_t Size)
     di->format = UNW_INFO_FORMAT_IP_OFFSET;
     di->u.rti.name_ptr = 0;
     di->u.rti.segbase = (unw_word_t)Addr;
+    di->start_ip = start_ip;
+    di->end_ip = end_ip;
+    unw_table_entry *table = new unw_table_entry[capacity];
+    write_unwind_rows(di, table, 0, functions);
+    di->u.rti.table_len = functions.size() * sizeof(*table) / sizeof(unw_word_t);
+    di->u.rti.table_data = (unw_word_t)table;
+    _U_dyn_register(di);
+    return UnwindRegion{di, table, functions.size(), capacity};
+}
 
-    uintptr_t start_ip = (uintptr_t)-1;
-    uintptr_t end_ip = 0;
+// Whether `functions`, of the object whose .eh_frame is [Addr, Addr + Size),
+// can join the end of `region`, whose claim ends at `claim_end`, which is not
+// above `start_ip`.
+static bool can_grow_unwind_region(const UnwindRegion &region, uintptr_t claim_end,
+                                   uint8_t *Addr, size_t Size, size_t nfunctions,
+                                   uintptr_t start_ip, uintptr_t end_ip) JL_NOTSAFEPOINT
+{
+    intptr_t segbase = (intptr_t)region.di->u.rti.segbase;
+    return start_ip - claim_end <= unwind_region_max_gap &&
+           region.nrows + nfunctions <= region.capacity &&
+           end_ip - region.di->start_ip <= (uintptr_t)INT32_MAX &&
+           (intptr_t)Addr - segbase >= (intptr_t)INT32_MIN &&
+           (intptr_t)(Addr + Size) - segbase <= (intptr_t)INT32_MAX;
+}
 
-    // Then allocate a table and fill in the information
-    // While we're at it, also record the start_ip and size,
-    // which we fill in the table
-    unw_table_entry *table = new unw_table_entry[nentries];
-    SmallVector<uintptr_t, 0> start_ips(nentries);
-    size_t cur_entry = 0;
+// Makes one claim of [start, end) and of each claim that overlaps it. No
+// region can grow at its end, so that no region grows over the other
+// entries in it.
+static void claim_unwind_range(std::map<uintptr_t, UnwindClaim> &claims,
+                               uintptr_t start, uintptr_t end) JL_NOTSAFEPOINT
+{
+    auto it = claims.upper_bound(start);
+    if (it != claims.begin() && std::prev(it)->second.end > start)
+        --it;
+    while (it != claims.end() && it->first < end) {
+        start = std::min(start, it->first);
+        end = std::max(end, it->second.end);
+        it = claims.erase(it);
+    }
+    claims[start] = UnwindClaim{end, UnwindRegion{}};
+}
+
+// Gives libunwind the `functions` of one object, sorted by start. The object
+// joins the region that ends below it, starts a new region, or gets an entry
+// of its own when it lies in a claim.
+static void register_unwind_functions(uint8_t *Addr, size_t Size,
+                                      ArrayRef<EHFrameFunction> functions,
+                                      uintptr_t start_ip, uintptr_t end_ip) JL_NOTSAFEPOINT
+{
+    static std::mutex claims_mutex;
+    // Never freed: a thread can link code while the process exits.
+    static std::map<uintptr_t, UnwindClaim> &claims = *new std::map<uintptr_t, UnwindClaim>();
+    std::lock_guard<std::mutex> lock(claims_mutex);
+    auto next = claims.upper_bound(start_ip);
+    auto prev = next == claims.begin() ? claims.end() : std::prev(next);
+    bool inside_prev = prev != claims.end() && start_ip < prev->second.end;
+    bool overlaps_next = next != claims.end() && end_ip > next->first;
+    if (inside_prev || overlaps_next) {
+        // The object lies in a claim, for example because another thread
+        // linked an object above it first. The new entry is newer than each
+        // entry that holds its addresses, so libunwind finds it first.
+        make_unwind_entry(Addr, functions, start_ip, end_ip, functions.size());
+        if (!inside_prev || end_ip > prev->second.end)
+            claim_unwind_range(claims, start_ip, end_ip);
+        return;
+    }
+    if (prev != claims.end() && prev->second.region.di != nullptr &&
+        can_grow_unwind_region(prev->second.region, prev->second.end, Addr, Size,
+                               functions.size(), start_ip, end_ip)) {
+        UnwindRegion &region = prev->second.region;
+        write_unwind_rows(region.di, region.table, region.nrows, functions);
+        region.nrows += functions.size();
+        // libunwind reads the length before the rows and takes the index of
+        // each row from it, so a reader that sees the new length sees the
+        // new rows. Only a reader whose address lies in the new object needs
+        // the new end, and that reader ran its code, which the JIT publishes
+        // after this.
+        __atomic_store_n(&region.di->u.rti.table_len,
+                         (unw_word_t)(region.nrows * sizeof(unw_table_entry) / sizeof(unw_word_t)),
+                         __ATOMIC_RELEASE);
+        __atomic_store_n(&region.di->end_ip, (unw_word_t)end_ip, __ATOMIC_RELEASE);
+        prev->second.end = end_ip;
+        return;
+    }
+    size_t capacity = std::max(unwind_region_rows, functions.size());
+    claims[start_ip] =
+        UnwindClaim{end_ip, make_unwind_entry(Addr, functions, start_ip, end_ip, capacity)};
+}
+
+void register_eh_frames(uint8_t *Addr, size_t Size)
+{
+    // System unwinder
+    jl_profile_atomic([&]() JL_NOTSAFEPOINT {
+        __register_frame(Addr);
+    });
+
+    // Our unwinder
+    SmallVector<EHFrameFunction, 0> functions;
     // Cache the previously parsed CIE entry so that we can support multiple
     // CIE's (may not happen) without parsing it every time.
     const uint8_t *cur_cie = nullptr;
@@ -1615,28 +1758,23 @@ void register_eh_frames(uint8_t *Addr, size_t Size)
                 }
             }
 
-            if (start < start_ip)
-                start_ip = start;
-            if (end_ip < (start + size))
-                end_ip = start + size;
-            table[cur_entry].fde_offset =
-                safe_trunc<int32_t>((intptr_t)Entry - (intptr_t)Addr);
-            start_ips[cur_entry] = start;
-            cur_entry++;
+            functions.push_back(EHFrameFunction{start, start + size, Entry});
         });
-    for (size_t i = 0; i < nentries; i++) {
-        table[i].start_ip_offset =
-            safe_trunc<int32_t>((intptr_t)start_ips[i] - (intptr_t)start_ip);
-    }
+    if (functions.empty())
+        return;
+    // The binary search of libunwind needs the rows in the order of address.
+    std::sort(functions.begin(), functions.end(),
+              [](const EHFrameFunction &a, const EHFrameFunction &b) JL_NOTSAFEPOINT {
+                  return a.start < b.start;
+              });
+    uintptr_t start_ip = functions.front().start;
+    uintptr_t end_ip = 0;
+    for (const EHFrameFunction &function : functions)
+        end_ip = std::max(end_ip, function.end);
     assert(end_ip != 0);
 
-    di->u.rti.table_len = nentries * sizeof(*table) / sizeof(unw_word_t);
-    di->u.rti.table_data = (unw_word_t)table;
-    di->start_ip = start_ip;
-    di->end_ip = end_ip;
-
     jl_profile_atomic([&]() JL_NOTSAFEPOINT {
-        _U_dyn_register(di);
+        register_unwind_functions(Addr, Size, functions, start_ip, end_ip);
     });
 }
 
