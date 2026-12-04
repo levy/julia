@@ -1,6 +1,7 @@
 # This file is a part of Julia. License is MIT: https://julialang.org/license
 
 import Base.StackTraces: lookup
+import Libdl
 
 # Check that glibc's saved stack pointer can be demangled on supported targets.
 if Sys.islinux() && Sys.ARCH in (:i686, :x86_64, :armv7l, :aarch64) &&
@@ -428,4 +429,71 @@ end
     if Sys.isapple() || Sys.islinux()
         @test any(f -> f.func === :qsort_with_backtrace, frames)
     end
+end
+
+# libunwind knows the function of each JIT-compiled frame, also after the JIT
+# linked many objects, and when tasks on other threads link objects at the same
+# time. A stack walk that misses a function falls back to the chain of frame
+# pointers, so the test asks libunwind directly, with unw_get_proc_info_by_ip.
+@noinline unwind_thrower(x) = x > 0 ? error("thrown") : x
+@noinline unwind_early(x) = unwind_thrower(x)
+@noinline unwind_middle(x) = unwind_early(x)
+@noinline unwind_late(x) = unwind_middle(x)
+for i in 1:8
+    @eval @noinline $(Symbol(:unwind_parallel_, i))(x) = unwind_thrower(x)
+end
+function compile_unwind_fillers(range)
+    for i in range
+        f = Core.eval(@__MODULE__, :($(Symbol(:unwind_filler_, i))(x) = x + $i))
+        Base.invokelatest(f, 1)
+    end
+end
+function unwind_known_frames(f, get_proc_info, address_space)
+    bt = try
+        f(1)
+        return Symbol[]
+    catch
+        catch_backtrace()
+    end
+    names = Symbol[]
+    proc_info = zeros(UInt, 32) # unw_proc_info_t starts with start_ip and end_ip
+    for ip in bt
+        ip isa Ptr{Cvoid} || continue
+        address = UInt(ip) - 1
+        status = ccall(get_proc_info, Cint, (Ptr{Cvoid}, UInt, Ptr{UInt}, Ptr{Cvoid}),
+                       address_space, address, proc_info, C_NULL)
+        if status == 0 && proc_info[1] <= address < proc_info[2]
+            append!(names, [frame.func for frame in lookup(ip)])
+        end
+    end
+    return names
+end
+const unwind_library = Sys.islinux() && Sys.ARCH in (:x86_64, :aarch64) ?
+    Libdl.dlopen("libunwind.so.8", Libdl.RTLD_NOLOAD; throw_error = false) : nothing
+if unwind_library !== nothing
+@testset "libunwind knows each JIT-compiled frame" begin
+    get_proc_info = Libdl.dlsym(unwind_library, "_UL$(Sys.ARCH)_get_proc_info_by_ip")
+    address_space = unsafe_load(Ptr{Ptr{Cvoid}}(
+        Libdl.dlsym(unwind_library, "_UL$(Sys.ARCH)_local_addr_space")))
+    unwind_early(0)
+    compile_unwind_fillers(1:500)
+    unwind_middle(0)
+    compile_unwind_fillers(501:1000)
+    unwind_late(0)
+    names = unwind_known_frames(unwind_late, get_proc_info, address_space)
+    for name in (:unwind_thrower, :unwind_early, :unwind_middle, :unwind_late)
+        @test name in names
+    end
+    @sync for i in 1:8
+        Threads.@spawn begin
+            compile_unwind_fillers((1000i + 1):(1000i + 50))
+            Base.invokelatest(getfield(@__MODULE__, Symbol(:unwind_parallel_, i)), 0)
+        end
+    end
+    for i in 1:8
+        name = Symbol(:unwind_parallel_, i)
+        f = getfield(@__MODULE__, name)
+        @test name in unwind_known_frames(f, get_proc_info, address_space)
+    end
+end
 end
