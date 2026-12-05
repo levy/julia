@@ -1154,6 +1154,16 @@ static void aot_link_output(jl_codegen_output_t &out) JL_CANSAFEPOINT
                     auto GA = GlobalAlias::create(GlobalValue::ExternalLinkage, alias->second, f);
                     GA->setVisibility(GlobalValue::HiddenVisibility);
                 }
+                // A module has one declaration for the name of a part. Two code
+                // instances of a method instance can have the same part; the
+                // call to the second one goes to the declaration of the first.
+                Function *held = out.get_module().getFunction(part->second);
+                if (held && held != target.decl && held->getFunctionType() == target.decl->getFunctionType()) {
+                    target.decl->replaceAllUsesWith(held);
+                    target.decl->eraseFromParent();
+                    out.call_targets[call].decl = held;
+                    continue;
+                }
                 target.decl->setName(part->second);
                 target.decl->setLinkage(GlobalValue::ExternalLinkage);
                 target.decl->setVisibility(GlobalValue::DefaultVisibility);

@@ -126,6 +126,70 @@ print(emit() == emit())
     end
 end
 
+# Two code instances of one method instance can have the same part, so the same
+# name: here the code instance of `inner` that a new method of `step` ended, and
+# the one that came after it. A part that calls the two calls one name, and the
+# install links it to the one function of that name.
+const compile_apart_same_name_script = """
+using Serialization
+const C = Base.Compiler
+step() = 1
+@noinline inner(x::Int) = 3x + step()
+first_caller(x::Int) = 2 * inner(x)
+second_caller(x::Int) = 5 * inner(x)
+mode, dir = ARGS
+infer(f) = C.typeinf_ext_toplevel(Any[Base.method_instance(Tuple{typeof(f), Int})], UInt[Base.get_world_counter()], C.TRIM_NO, false)[1]
+before = mode == "write" ? infer(first_caller) : Any[]
+step() = 2
+world = Base.get_world_counter()
+if mode == "write"
+    after = infer(second_caller)
+    pair(list, f) = Any[list[i + k] for i in 1:2:length(list) if list[i] isa Core.CodeInstance &&
+                        C.get_ci_mi(list[i]).specTypes === Tuple{typeof(f), Int} for k in 0:1]
+    callers = Any[pair(before, first_caller)..., pair(after, second_caller)...]
+    old_inner, new_inner = pair(before, inner), pair(after, inner)
+    cis = Any[callers[1], callers[3], old_inner[1], new_inner[1]]
+    names = Any["first_caller", "second_caller", "inner", "inner"]
+    parts = [ccall(:jl_emit_object, Any, (Any, Any), code, Core.svec(prefix, cis, names))
+             for (prefix, code) in (("callers", callers), ("inner", new_inner))]
+    serialize(joinpath(dir, "parts.jls"),
+              [(Vector{UInt8}(o[1]), prefix, Any[o[2]...],
+                [(C.get_ci_mi(f[1]).specTypes, f[2], f[3], f[4]) for f in o[3]], [c[3] for c in o[4]])
+               for (prefix, o) in zip(("callers", "inner"), parts)])
+    print(old_inner[1] !== new_inner[1], " ", String[c[3] for c in parts[1][4]])
+else
+    stored = deserialize(joinpath(dir, "parts.jls"))
+    objects = Any[]
+    functions = Any[]
+    for (object, prefix, slots, entries, calls) in stored
+        push!(objects, Core.svec(object, prefix, slots))
+        for (types, api, invoke, specptr) in entries
+            ci = C.typeinf_ext(C.NativeInterpreter(world), Base.method_instance(types), C.SOURCE_MODE_NOT_REQUIRED)
+            push!(functions, Core.svec(ci, Int32(api), invoke, specptr))
+        end
+    end
+    Base.cumulative_compile_timing(true)
+    compiled_before = Base.cumulative_compile_time_ns()[1]
+    n = ccall(:jl_install_objects, Cint, (Any, Any, Any), objects, functions, Any[])
+    y = (Base.invokelatest(first_caller, 13), Base.invokelatest(second_caller, 13))
+    compiled = Base.cumulative_compile_time_ns()[1] - compiled_before
+    print(n, " ", y, " ", compiled)
+end
+"""
+
+@testset "compile apart from load: two code instances with one name" begin
+    mktempdir() do dir
+        file = joinpath(dir, "script.jl")
+        write(file, compile_apart_same_name_script)
+        # The process has two code instances of `inner`, and the part of the two
+        # callers calls one name.
+        @test readchomp(`$(Base.julia_cmd()) --startup-file=no $file write $dir`) == "true [\"inner\"]"
+        # The three code instances get code, each call gives the right answer,
+        # and no compile runs.
+        @test readchomp(`$(Base.julia_cmd()) --startup-file=no $file install $dir`) == "3 (82, 205) 0"
+    end
+end
+
 # A process writes the changes of its session as a package file: a module of its
 # own, and a method that it added to a module of an image. The writer of a
 # package file lists a method for the load only when no image holds its module,
