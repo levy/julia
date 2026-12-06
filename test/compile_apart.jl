@@ -270,3 +270,58 @@ print(answer, " ", compiled >= 1)
         end
     end
 end
+
+# With `--deterministic-object-ids=yes`, the writer of an image writes zeros in
+# the bytes of an object that no field holds. The value of an inline union field
+# is held, also when its type is a primitive type, which has no field. So a new
+# process that loads the package file reads each value as the package gives it.
+# The load script compares: the code of the package would hold its constants.
+const union_values_package = """
+module UnionValues
+struct Policy
+    min::Union{Nothing,Int}
+    preferred::Union{Nothing,Int}
+    max::Union{Nothing,Int}
+    weight::Union{Nothing,Float64}
+end
+struct Inner
+    count::Int8
+    share::Union{Nothing,Float32}
+end
+struct Outer
+    inner::Union{Nothing,Inner}
+    flag::Union{Nothing,Bool}
+end
+const FIXED = Policy(7, 8, 9, 2.5)
+const MIXED = Policy(7, nothing, 9, 1.0)
+const NESTED = Outer(Inner(3, 1.5f0), true)
+const HELD = Ref{Any}(Policy(1, 2, 3, 4.0))
+const LIST = Policy[Policy(1, 2, 3, 4.0), Policy(nothing, 5, nothing, 6.0)]
+const UNION_LIST = Union{Nothing,Int}[1, nothing, 3]
+end
+"""
+
+const union_values_load_script = """
+using UnionValues
+const M = UnionValues
+loaded = Base.pkgorigins[Base.PkgId(M)].cachepath == ARGS[1]
+values = (M.FIXED, M.MIXED, M.NESTED, M.HELD[]) ===
+         (M.Policy(7, 8, 9, 2.5), M.Policy(7, nothing, 9, 1.0), M.Outer(M.Inner(3, 1.5f0), true), M.Policy(1, 2, 3, 4.0))
+list = M.LIST == [M.Policy(1, 2, 3, 4.0), M.Policy(nothing, 5, nothing, 6.0)]
+union_list = isequal(M.UNION_LIST, Union{Nothing,Int}[1, nothing, 3])
+print(loaded, " ", values, " ", list, " ", union_list)
+"""
+
+@testset "a package file with deterministic object ids keeps the value of an inline union field" begin
+    mktempdir() do dir
+        write(joinpath(dir, "UnionValues.jl"), union_values_package)
+        load_file = joinpath(dir, "load.jl")
+        write(load_file, union_values_load_script)
+        separator = Sys.iswindows() ? ";" : ":"
+        env = ("JULIA_DEPOT_PATH" => string(mkpath(joinpath(dir, "depot")), separator),
+               "JULIA_LOAD_PATH" => join((dir, "@stdlib"), separator))
+        compile = "print(Base.compilecache(Base.identify_package(\"UnionValues\"); flags = `--deterministic-object-ids=yes`)[1])"
+        file = readchomp(addenv(`$(Base.julia_cmd()) --startup-file=no -e $compile`, env...))
+        @test readchomp(addenv(`$(Base.julia_cmd()) --startup-file=no $load_file $file`, env...)) == "true true true true"
+    end
+end

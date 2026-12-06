@@ -413,10 +413,13 @@ static size_t content_dedup_max;
 // write zeros in the bytes of the value of the type `t` at `p` that are inside an
 // inline field but held by no field of it, and in the bytes of an inline union
 // after its value. With `gaps`, also in the bytes between the fields of `t` and
-// after them.
+// after them. A type with no field, as a primitive type, holds each byte of its
+// value.
 static void zero_unheld_bytes(char *p, jl_datatype_t *t, int gaps) JL_NOTSAFEPOINT
 {
     size_t nf = jl_datatype_nfields(t);
+    if (nf == 0)
+        return;
     size_t held = 0;
     for (size_t i = 0; i < nf; i++) {
         size_t off = jl_field_offset(t, i), fsz = jl_field_size(t, i);
