@@ -325,3 +325,16 @@ print(loaded, " ", values, " ", list, " ", union_list)
         @test readchomp(addenv(`$(Base.julia_cmd()) --startup-file=no $load_file $file`, env...)) == "true true true true"
     end
 end
+
+# `jl_as_global_root` writes the table of the global roots when a method with a
+# string literal is defined, and when an object is installed. A tool that
+# checks the writes into an image reads the two parts of the table, to tell
+# them from the data of the program.
+@testset "the table of the global roots is visible" begin
+    @test unsafe_load(cglobal(:jl_global_roots_list, Any)) isa Memory{Any}
+    @test unsafe_load(cglobal(:jl_global_roots_keyset, Any)) isa GenericMemory
+    text = string("a string that no image holds ", time_ns())
+    @test ccall(:jl_as_global_root, Any, (Any, Cint), text, 1) === text
+    list = unsafe_load(cglobal(:jl_global_roots_list, Any))
+    @test any(i -> isassigned(list, i) && list[i] === text, eachindex(list))
+end

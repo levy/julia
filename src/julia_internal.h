@@ -1193,8 +1193,8 @@ JL_DLLEXPORT void jl_update_loaded_bpart(jl_binding_t *b, jl_binding_partition_t
 extern jl_array_t *jl_module_init_order JL_GLOBALLY_ROOTED;
 extern htable_t jl_current_modules JL_GLOBALLY_ROOTED;
 extern jl_module_t *jl_precompile_toplevel_module JL_GLOBALLY_ROOTED;
-extern jl_genericmemory_t *jl_global_roots_list JL_GLOBALLY_ROOTED;
-extern jl_genericmemory_t *jl_global_roots_keyset JL_GLOBALLY_ROOTED;
+JL_DLLEXPORT extern jl_genericmemory_t *jl_global_roots_list JL_GLOBALLY_ROOTED;
+JL_DLLEXPORT extern jl_genericmemory_t *jl_global_roots_keyset JL_GLOBALLY_ROOTED;
 JL_DLLEXPORT extern size_t jl_require_world;
 JL_DLLEXPORT int jl_is_globally_rooted(jl_value_t *val JL_MAYBE_UNROOTED) JL_NOTSAFEPOINT;
 JL_DLLEXPORT jl_value_t *jl_as_global_root(jl_value_t *val, int insert) JL_CANSAFEPOINT JL_GLOBALLY_ROOTED;

@@ -3336,8 +3336,11 @@ static void jl_strip_all_docmeta(jl_array_t *mod_array) JL_CANSAFEPOINT
 
 // --- entry points ---
 
-jl_genericmemory_t *jl_global_roots_list;
-jl_genericmemory_t *jl_global_roots_keyset;
+// The table of the global roots: a list and its key set. They are exported, so
+// that a tool that checks the writes into an image can tell the table from the
+// data of the program.
+JL_DLLEXPORT jl_genericmemory_t *jl_global_roots_list;
+JL_DLLEXPORT jl_genericmemory_t *jl_global_roots_keyset;
 static size_t jl_global_roots_max; // slot just past the last key of jl_global_roots_list
 jl_mutex_t global_roots_lock;
 
