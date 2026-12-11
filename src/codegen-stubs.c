@@ -104,6 +104,11 @@ JL_DLLEXPORT size_t jl_jit_total_bytes_fallback(void)
     return 0;
 }
 
+JL_DLLEXPORT int jl_jit_reinit_forked_child_fallback(void) JL_NOTSAFEPOINT
+{
+    return 0;
+}
+
 JL_DLLEXPORT const char *jl_objcache_disabled_notice_fallback(void)
 {
     return NULL;

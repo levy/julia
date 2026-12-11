@@ -380,6 +380,24 @@ static int get_self_mem_fd() JL_NOTSAFEPOINT
     return fd;
 }
 
+// A child of `fork` has the open file of the memory of its parent at the descriptor of
+// `get_self_mem_fd`, so each write of code would go into the parent. Put the memory of
+// this process at that descriptor. Answers 0, or -1 when this process does not write its
+// code through such a file: then the child shares the pages of its code with its parent.
+static int reopen_self_mem() JL_NOTSAFEPOINT
+{
+    int fd = get_self_mem_fd();
+    if (fd == -1)
+        return -1;
+    int own = open("/proc/self/mem", O_RDWR | O_SYNC | O_CLOEXEC);
+    if (own == -1 || dup3(own, fd, O_CLOEXEC) != fd) {
+        jl_safe_printf("fatal: a forked child can not open its own memory for the JIT\n");
+        abort();
+    }
+    close(own);
+    return 0;
+}
+
 static void write_self_mem(void *dest, void *ptr, size_t size) JL_NOTSAFEPOINT
 {
     while (size > 0) {
@@ -1035,4 +1053,16 @@ void JLJITLinkMemoryManager::allocate(const jitlink::JITLinkDylib *JD,
 std::unique_ptr<jitlink::JITLinkMemoryManager> createJITLinkMemoryManager() JL_NOTSAFEPOINT
 {
     return JLJITLinkMemoryManager::Create();
+}
+
+// Give the JIT of a child of `fork` its own file to write code. Answers 0, or -1 when the
+// JIT of this process does not write its code through a file of its memory.
+extern "C" JL_DLLEXPORT_CODEGEN
+int jl_jit_reinit_forked_child_impl(void) JL_NOTSAFEPOINT
+{
+#ifdef _OS_LINUX_
+    return reopen_self_mem();
+#else
+    return -1;
+#endif
 }

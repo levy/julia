@@ -18,6 +18,10 @@
 #include "errno.h"
 #include <unistd.h>
 #include <sys/socket.h>
+#ifdef __linux__
+#include <fcntl.h>
+#include <sys/eventfd.h>
+#endif
 #endif
 
 #include "julia.h"
@@ -142,6 +146,89 @@ void jl_init_uv(void)
     uv_unref((uv_handle_t*)&signal_async);
     JL_MUTEX_INIT(&jl_uv_mutex, "jl_uv_mutex"); // a file-scope initializer can be used instead
 }
+
+#ifdef _OS_LINUX_
+// libuv of Julia has no `uv_loop_fork`. These are the two functions of libuv that make
+// and delete the poll file of a loop, with its rings.
+extern void uv__platform_loop_delete(uv_loop_t *loop) JL_NOTSAFEPOINT;
+extern int uv__platform_loop_init(uv_loop_t *loop) JL_NOTSAFEPOINT;
+
+// Put the open file `fresh` at the descriptor `fd`, so the loop keeps its descriptor.
+static void replace_loop_file(int fresh, int fd) JL_NOTSAFEPOINT
+{
+    if (fresh == -1 || dup3(fresh, fd, O_CLOEXEC) != fd) {
+        jl_safe_printf("fatal: a forked child can not make the files of its event loop\n");
+        abort();
+    }
+    close(fresh);
+}
+
+static void replace_loop_pipe(int read_fd, int write_fd) JL_NOTSAFEPOINT
+{
+    int fresh[2];
+    if (pipe2(fresh, O_CLOEXEC | O_NONBLOCK) != 0) {
+        jl_safe_printf("fatal: a forked child can not make the files of its event loop\n");
+        abort();
+    }
+    replace_loop_file(fresh[0], read_fd);
+    replace_loop_file(fresh[1], write_fd);
+}
+
+// Give the event loop of a child of `fork` its own files. The child got the poll file,
+// the wake file and the signal pipe of its parent, so each event of one of the two
+// processes could wake the other, or the other could take it. Answers 1 when the parent
+// had a watch of a file change: such a watch does not work in the child. Answers 0
+// otherwise. No other thread of this process can use the loop during the call.
+int jl_io_loop_fork(void)
+{
+    uv_loop_t *loop = jl_io_loop;
+    int had_file_watch = loop->inotify_fd != -1;
+    int wake_fd = -1;
+    if (loop->async_io_watcher.fd != -1) {
+        if (loop->async_wfd == -1) {
+            wake_fd = loop->async_io_watcher.fd;
+            replace_loop_file(eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK), wake_fd);
+        }
+        else {
+            wake_fd = loop->async_wfd;
+            replace_loop_pipe(loop->async_io_watcher.fd, wake_fd);
+        }
+    }
+    if (loop->signal_pipefd[0] != -1)
+        replace_loop_pipe(loop->signal_pipefd[0], loop->signal_pipefd[1]);
+    close(loop->backend_fd);
+    loop->backend_fd = -1;
+    uv__platform_loop_delete(loop);
+    if (uv__platform_loop_init(loop) != 0) {
+        jl_safe_printf("fatal: a forked child can not make the poll file of its event loop\n");
+        abort();
+    }
+    // The new poll file has no watcher. Put each watcher in the queue of the loop, with
+    // no current events, so the next poll adds it.
+    for (unsigned int i = 0; i < loop->nwatchers; i++) {
+        uv__io_t *watcher = loop->watchers[i];
+        if (watcher == NULL)
+            continue;
+        watcher->events = 0;
+        struct uv__queue *entry = &watcher->watcher_queue;
+        if (watcher->pevents != 0 && entry->next == entry) {
+            struct uv__queue *head = &loop->watcher_queue;
+            entry->next = head;
+            entry->prev = head->prev;
+            entry->prev->next = entry;
+            head->prev = entry;
+        }
+    }
+    // A handle that the parent sent before the fork has its flag set and no event in the
+    // new wake file, so a later send would do nothing. Make the loop look at each handle.
+    if (wake_fd != -1) {
+        uint64_t one = 1;
+        ssize_t written = write(wake_fd, &one, loop->async_wfd == -1 ? sizeof(one) : 1);
+        (void)written;
+    }
+    return had_file_watch;
+}
+#endif
 
 _Atomic(int) jl_uv_n_waiters = 0;
 

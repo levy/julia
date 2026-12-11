@@ -1037,6 +1037,73 @@ void jl_start_threads(void)
     }
 }
 
+// Give a process that has one thread the threads of the option
+// `--threads=ndefault,ninteractive`. The thread that calls is thread 0, as at the start: it
+// is in the interactive pool when `ninteractive` is not 0, and in the default pool
+// otherwise. The call returns when each new thread runs. Answers 0, or -1 when the counts
+// are not valid or the process has more than one thread: the new threads take the next
+// thread ids, and the two pools are ranges of those ids.
+JL_DLLEXPORT int jl_start_more_threads(int16_t ndefault, int16_t ninteractive)
+{
+    jl_task_t *ct = jl_current_task;
+    jl_ptls_t ptls = ct->ptls;
+    if (ndefault < 1 || ninteractive < 0 || ptls->tid != 0 || jl_n_gcthreads != 0 ||
+        jl_atomic_load_relaxed(&jl_n_threads) != 1)
+        return -1;
+    int total = ndefault + ninteractive;
+    // the root task of a new thread is made with the collector off, as at the start
+    int was_enabled = jl_gc_enable(0);
+    jl_n_threads_per_pool[JL_THREADPOOL_ID_INTERACTIVE] = ninteractive;
+    jl_n_threads_per_pool[JL_THREADPOOL_ID_DEFAULT] = ndefault;
+    gc_first_tid = total;
+    ct->threadpoolid = jl_threadpoolid(0);
+    if (total > 1) {
+        uv_barrier_t ready;
+        uv_barrier_init(&ready, total);
+        for (int i = 1; i < total; i++) {
+            jl_threadarg_t *t = (jl_threadarg_t*)malloc_s(sizeof(jl_threadarg_t)); // ownership will be passed to the thread
+            t->tid = i;
+            t->barrier = &ready;
+            uv_thread_t uvtid;
+            uv_thread_create(&uvtid, jl_threadfun, t); // NOLINT[julia-first-decl-annotations]
+        }
+        // as at the start, the collector is off, so this thread can wait where it is
+        uv_barrier_wait(&ready);
+        uv_barrier_destroy(&ready);
+    }
+    jl_gc_enable(was_enabled);
+    return 0;
+}
+
+// Make a child of `fork` a process of its own. Call it first in the child, on the thread
+// that called `fork`. The child gets its own files for the event loop, a signal listener,
+// its own file for the code of the JIT, and new random states. Answers -1, and changes
+// nothing, when the parent had more than one thread: the states of those threads are in
+// the child, and the threads are not. Otherwise answers a set of bits: 1 when the JIT
+// has no file of its own, so the child writes code into pages that it shares with the
+// parent; 2 when the parent had a watch of a file change, which does not work in the child.
+JL_DLLEXPORT int jl_reinit_forked_child(void)
+{
+#ifdef _OS_LINUX_
+    jl_task_t *ct = jl_current_task;
+    if (jl_atomic_load_relaxed(&jl_n_threads) != 1 || jl_n_gcthreads != 0)
+        return -1;
+    int result = 0;
+    if (jl_io_loop_fork() != 0)
+        result |= 2;
+    if (jl_options.handle_signals == JL_OPTIONS_HANDLE_SIGNALS_ON)
+        jl_restart_signal_listener();
+    if (jl_jit_reinit_forked_child() != 0)
+        result |= 1;
+    jl_init_rand();
+    ct->ptls->rngseed = jl_rand();
+    uv_random(NULL, NULL, &ct->rngState, sizeof(ct->rngState), 0, NULL);
+    return result;
+#else
+    return -1;
+#endif
+}
+
 _Atomic(unsigned) _threadedregion; // keep track of whether to prioritize IO or threading
 _Atomic(uint16_t) io_loop_tid; // mark which thread is assigned to run the uv_loop
 

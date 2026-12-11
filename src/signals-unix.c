@@ -1544,6 +1544,21 @@ void restore_signals(void)
     }
 }
 
+// Start the signal listener of a child of `fork`. The thread of the parent is not in the
+// child, and its two event files and its lock belong to the listener of the parent.
+void jl_restart_signal_listener(void)
+{
+#if !defined(HAVE_MACH)
+    if (exit_signal_cond != -1)
+        close(exit_signal_cond);
+    if (signal_caught_cond != -1)
+        close(signal_caught_cond);
+    usr2_signal_context = NULL;
+    signals_inflight = 0;
+#endif
+    restore_signals();
+}
+
 static void fpe_handler(int sig, siginfo_t *info, void *context) JL_CANSAFEPOINT
 {
     (void)info;
