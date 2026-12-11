@@ -1751,6 +1751,119 @@ static void gc_sweep_pool(void) JL_NOTSAFEPOINT
         gc_time_pool_end(current_sweep_full);
 }
 
+// freeze: the objects that are live at a full sweep stay where they are, and no later
+// collection writes them (see `jl_gc_freeze`)
+
+// Set by `jl_gc_freeze`, and cleared by the collection that freezes the heap.
+static int gc_freeze_requested = 0;
+// The pages and the big objects that a freeze took off the lists of the sweep. No sweep visits
+// them again: their objects are never freed, and their free cells are never used again.
+static jl_gc_pagemeta_t *frozen_pages = NULL;
+static bigval_t *frozen_bigvals = NULL; // sentinel, made by the first freeze
+static size_t gc_frozen_bytes = 0;
+
+// The header bits of a frozen object: old and marked, so that no mark traces it or writes it,
+// and `GC_PERM_NOT_REMSET`, so that the write barrier remembers it at the first store of an
+// object that is not permanent, as it remembers an object of an image. `GC_PERM` stays unset,
+// because `objectid` reads the word before the header of an object that has it.
+#define GC_FROZEN_BITS (GC_OLD_MARKED | GC_PERM_NOT_REMSET)
+
+// A task holds its stack, which changes with no write barrier, so the mark must trace each
+// task in each collection. A frozen task goes to the `image_remset`, which the collection after
+// a full sweep traces; that trace puts the task in the remset, as for any task, for the
+// collections after it.
+static void gc_freeze_object(jl_taggedvalue_t *o) JL_NOTSAFEPOINT
+{
+    assert((o->header & 0xf) == GC_OLD);
+    if (jl_typetagis(jl_valueof(o), jl_task_tag << 4)) {
+        o->header |= GC_OLD_MARKED;
+        arraylist_push(&image_remset, jl_valueof(o));
+    }
+    else {
+        o->header |= GC_FROZEN_BITS;
+    }
+}
+
+// Freeze the live cells of a page that a full sweep just swept. The free cells are those on the
+// free list of the page: their headers hold that list, and no type.
+static void gc_freeze_page(jl_gc_pagemeta_t *pg) JL_NOTSAFEPOINT
+{
+    char *data = pg->data;
+    size_t osize = pg->osize;
+    size_t ncells = (GC_PAGE_SZ - GC_PAGE_OFFSET) / osize;
+    uint64_t free_cells[(GC_PAGE_SZ / sizeof(jl_taggedvalue_t) + 63) / 64];
+    memset(free_cells, 0, sizeof(free_cells));
+    size_t nfree = 0;
+    if (pg->fl_begin_offset != UINT16_MAX) {
+        jl_taggedvalue_t *v = (jl_taggedvalue_t*)(data + pg->fl_begin_offset);
+        while (v != NULL) {
+            size_t i = ((char*)v - (data + GC_PAGE_OFFSET)) / osize;
+            assert(i < ncells);
+            free_cells[i / 64] |= (uint64_t)1 << (i % 64);
+            nfree++;
+            v = v->next;
+        }
+    }
+    assert(nfree == pg->nfree);
+    for (size_t i = 0; i < ncells; i++) {
+        if (!(free_cells[i / 64] & ((uint64_t)1 << (i % 64))))
+            gc_freeze_object((jl_taggedvalue_t*)(data + GC_PAGE_OFFSET + i * osize));
+    }
+    pg->next = frozen_pages;
+    frozen_pages = pg;
+    gc_frozen_bytes += GC_PAGE_SZ;
+}
+
+static void gc_freeze_page_list(jl_gc_page_stack_t *stack) JL_NOTSAFEPOINT
+{
+    jl_gc_pagemeta_t *pg = jl_atomic_load_relaxed(&stack->bottom);
+    jl_atomic_store_relaxed(&stack->bottom, NULL);
+    while (pg != NULL) {
+        jl_gc_pagemeta_t *next = pg->next;
+        gc_freeze_page(pg);
+        pg = next;
+    }
+}
+
+// Freeze every object that is live after a full sweep, with the world stopped. After the sweep
+// of the pools, each page with a live cell is on the list of the thread that owns it if it is
+// full, or on the partial list of its size class that the sweep just filled. After the sweep of
+// the big objects, each live big object is on a young list of a thread.
+static void gc_freeze_heap(void) JL_NOTSAFEPOINT
+{
+    int epoch = jl_atomic_load_relaxed(&gc_partial_pages_epoch);
+    for (int i = 0; i < JL_GC_N_POOLS; i++)
+        gc_freeze_page_list(&global_page_pool_partial[epoch][i].stack);
+    if (frozen_bigvals == NULL) {
+        frozen_bigvals = (bigval_t*)calloc_s(sizeof(bigval_t));
+        frozen_bigvals->header = gc_bigval_sentinel_tag;
+    }
+    assert(oldest_generation_of_bigvals->next == NULL);
+    for (int t_i = 0; t_i < gc_n_threads; t_i++) {
+        jl_ptls_t ptls2 = gc_all_tls_states[t_i];
+        if (ptls2 == NULL)
+            continue;
+        gc_freeze_page_list(&ptls2->gc_tls.page_metadata_allocd);
+        bigval_t *young = ptls2->gc_tls.heap.young_generation_of_bigvals;
+        bigval_t *first = young->next;
+        if (first == NULL)
+            continue;
+        bigval_t *last = NULL;
+        for (bigval_t *v = first; v != NULL; v = v->next) {
+            gc_freeze_object((jl_taggedvalue_t*)&v->header);
+            gc_frozen_bytes += v->sz;
+            last = v;
+        }
+        young->next = NULL;
+        last->next = frozen_bigvals->next;
+        if (last->next != NULL)
+            last->next->prev = last;
+        frozen_bigvals->next = first;
+        first->prev = frozen_bigvals;
+    }
+    gc_freeze_requested = 0;
+}
+
 // mark phase
 
 JL_DLLEXPORT void jl_gc_queue_root(const jl_value_t *ptr)
@@ -3549,6 +3662,11 @@ static int _jl_gc_collect(jl_ptls_t ptls, jl_gc_collection_t collection) JL_NOTS
     if (gc_disable_auto_full_sweep && collection != JL_GC_FULL) {
         sweep_full = 0;
     }
+    // A freeze needs a mark that traced the whole heap, so that it freezes only live objects,
+    // and a full sweep, which leaves each live object old and each free cell on a free list.
+    int freeze_now = gc_freeze_requested && prev_sweep_full;
+    if (freeze_now)
+        sweep_full = 1;
     // 5. start sweeping
     uint64_t start_sweep_time = jl_hrtime();
     JL_PROBE_GC_SWEEP_BEGIN(sweep_full);
@@ -3576,6 +3694,8 @@ static int _jl_gc_collect(jl_ptls_t ptls, jl_gc_collection_t collection) JL_NOTS
         if (MEMFENCE_ENABLED)
             gc_verify_tags();
         gc_sweep_pool();
+        if (freeze_now)
+            gc_freeze_heap();
     }
 
     JL_PROBE_GC_SWEEP_END();
@@ -4633,6 +4753,28 @@ JL_DLLEXPORT int jl_gc_enable_auto_full_collection(int on)
 JL_DLLEXPORT int jl_gc_auto_full_collection_is_enabled(void)
 {
     return !gc_disable_auto_full_sweep;
+}
+
+// Collect, then freeze each object that is still live: no later collection frees it, moves it to
+// another list, or writes its header, until a store into it puts it in the remset. So a process
+// made by `fork` after a freeze shares the pages of these objects with its parent, also through
+// a full collection. Their free cells stay unused. Returns the bytes that this call froze, or 0
+// if the collector is disabled.
+JL_DLLEXPORT size_t jl_gc_freeze(void) JL_CANSAFEPOINT
+{
+    size_t before = gc_frozen_bytes;
+    gc_freeze_requested = 1;
+    // a full collection after a quick one freezes in its second collection
+    for (int i = 0; i < 3 && gc_freeze_requested; i++)
+        jl_gc_collect(JL_GC_FULL);
+    gc_freeze_requested = 0;
+    return gc_frozen_bytes - before;
+}
+
+// The bytes of the frozen pages and frozen big objects.
+JL_DLLEXPORT size_t jl_gc_frozen_bytes(void)
+{
+    return gc_frozen_bytes;
 }
 
 #ifdef __cplusplus
