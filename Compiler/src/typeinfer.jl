@@ -2412,7 +2412,9 @@ const TRIM_NO = 0x0
 const TRIM_SAFE = 0x1
 const TRIM_UNSAFE = 0x2
 const TRIM_UNSAFE_WARN = 0x3
-function typeinf_ext_toplevel(methods::Vector{Any}, worlds::Vector{UInt}, trim_mode::UInt8, external_linkage::Bool)
+# `inferred` holds code instances that the image stores in its method caches with no compile.
+function typeinf_ext_toplevel(methods::Vector{Any}, worlds::Vector{UInt}, trim_mode::UInt8, external_linkage::Bool,
+                              inferred::Vector{Any} = Any[])
     # During `--trim`, infer against an isolated cache namespace. The owner is re-stamped
     # back to `nothing` at serialization time (see `src/staticdata.c`).
     cache_owner = trim_mode == TRIM_NO ? nothing : :trim
@@ -2464,6 +2466,16 @@ function typeinf_ext_toplevel(methods::Vector{Any}, worlds::Vector{UInt}, trim_m
     for i = 1:length(codeinfos)
         item = codeinfos[i]
         if item isa CodeInstance && !(item in seen)
+            push!(seen, item)
+            push!(cis, item)
+        end
+    end
+
+    # Then the entries of `inferred`: they are inferred and not compiled here, and
+    # no compiled entry needs to name them.
+    for i = 1:length(inferred)
+        item = inferred[i]::CodeInstance
+        if !(item in seen)
             push!(seen, item)
             push!(cis, item)
         end

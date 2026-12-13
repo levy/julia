@@ -364,6 +364,14 @@ function compilation_order_key(@nospecialize item)
     return (2, UInt(0), 0, UInt(0))
 end
 
+# Sort `items` in the emission order: file, line and name, then the place in `items`.
+function sort_in_emission_order(items::Vector{Any})
+    order = Tuple{Tuple{Int, UInt, Int, UInt}, Int}[
+        (compilation_order_key(items[i]), i) for i in 1:length(items)]
+    sort!(order)
+    return Any[items[pair[2]] for pair in order]
+end
+
 # Main unified compilation and emission function
 function compile_and_emit_native(worlds::Vector{UInt},
                                  trim_mode::UInt8,
@@ -397,6 +405,8 @@ function compile_and_emit_native(worlds::Vector{UInt},
 
     # Step 3: Collect set of method instances that seem worth compiling
     specialization_worklist = []
+    # the requested instances that compile as another instance
+    requested = []
     if trim_mode == 0x00
         if newmodules === nothing
             infer_all_method_defs!(all, newmethods, latestworld, specialization_worklist)
@@ -432,6 +442,12 @@ function compile_and_emit_native(worlds::Vector{UInt},
                 if processed_mi !== nothing
                     push!(tocompile, processed_mi)
                 end
+                # A `precompile` request names this instance, and the image compiles
+                # another instance for it: the image also keeps the inferred code of
+                # this one.
+                if processed_mi !== item && item.precompile
+                    push!(requested, item)
+                end
             else
                 # Handle SimpleVector (ccallable entries)
                 push!(tocompile, item::Core.SimpleVector)
@@ -466,10 +482,28 @@ function compile_and_emit_native(worlds::Vector{UInt},
     # The emission order follows this list, and a list built from hash tables
     # carries the addresses of its keys. Sort it, so that two builds agree.
     if trim_mode == TRIM_NO
-        order = Tuple{Tuple{Int, UInt, Int, UInt}, Int}[
-            (compilation_order_key(tocompile[i]), i) for i in 1:length(tocompile)]
-        sort!(order)
-        tocompile = Any[tocompile[pair[2]] for pair in order]
+        tocompile = sort_in_emission_order(tocompile)
+    end
+
+    # The inferred code of each requested instance that compiles as another instance.
+    # No compiled code of the image names it when its callers are not in the image, so
+    # the image stores it with no compile: in the cache of its instance, and for an
+    # instance of another image in the list of the code to insert at a load. A caller
+    # that depends on its result finds it valid after the load.
+    inferred = Any[]
+    if !isempty(requested)
+        interp = NativeInterpreter(latestworld)
+        seen = IdSet{MethodInstance}()
+        for mi in sort_in_emission_order(requested)
+            mi = mi::MethodInstance
+            mi in seen && continue
+            push!(seen, mi)
+            ci = typeinf_ext(interp, mi, SOURCE_MODE_NOT_REQUIRED)
+            if ci isa CodeInstance
+                push!(inferred, ci)
+                push!(ext_foreign_cis, ci)
+            end
+        end
     end
 
     # Step 4: Perform type inference on tocompile to create codeinfos
@@ -477,7 +511,7 @@ function compile_and_emit_native(worlds::Vector{UInt},
     # list for codegen, plus the ordered CodeInstances to place in the method
     # caches of the output image.
     result = try
-        typeinf_ext_toplevel(tocompile, worlds, trim_mode, external_linkage)
+        typeinf_ext_toplevel(tocompile, worlds, trim_mode, external_linkage, inferred)
     catch exc
         # Handle trimming failures
         isa(exc, Core.TrimFailure) || rethrow()

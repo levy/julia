@@ -1930,6 +1930,34 @@ precompile_test_harness("No external edges") do load_path
     @test readlines(cmd) == fill("true", 4)
 end
 
+precompile_test_harness("a request for an instance that compiles as another instance") do load_path
+    write(joinpath(load_path, "RequestedInstance.jl"),
+          """
+          module RequestedInstance
+          struct Thing end
+          @noinline own(@nospecialize(x)) = (x isa Thing ? Ref(1) : Ref(2.0))[]
+          # A signature with the exact type is not compileable for these methods: the image
+          # compiles the instance for `Any`, and keeps the inferred code of the requested one.
+          precompile(Base.method_instance(own, (Thing,)))
+          precompile(Base.method_instance(Base.inferencebarrier, (Thing,)))
+          end
+          """)
+    Base.compilecache(Base.PkgId("RequestedInstance"))
+    script = """
+        using RequestedInstance
+        for f in (RequestedInstance.own, Base.inferencebarrier)
+            mi = Base.method_instance(f, (RequestedInstance.Thing,))
+            ci = isdefined(mi, :cache) ? mi.cache : nothing
+            kept = ci !== nothing && ci.owner === nothing && ci.max_world == typemax(UInt) && ci.invoke == C_NULL
+            println(kept ? ci.rettype : "missing")
+        end
+        """
+    pathsep = Sys.iswindows() ? ';' : ':'
+    cmd = addenv(`$(Base.julia_cmd()) --startup-file=no -e $script`,
+                 "JULIA_LOAD_PATH" => join(LOAD_PATH, pathsep), "JULIA_DEPOT_PATH" => join(DEPOT_PATH, pathsep))
+    @test readlines(cmd) == ["Int64", "Any"]
+end
+
 @testset "issue 38149" begin
     M = Module()
     @eval M begin
