@@ -211,6 +211,45 @@ end
 
 inference_proof(result::LocalInferenceResult) = result.proof
 
+const READ_COPY = 0x01
+const READ_VALUE = 0x02
+
+"""
+    CalleeRead
+
+An entry of the internal edge stream of an inference: the caller took more than the summary of
+`callee`. `kind` is `READ_COPY` when the code of the caller holds a copy of the body of `callee`,
+and `READ_VALUE` when it holds a value of a run of `callee` at compile time. A `callee` of
+`nothing` is a read of a callee that the compiler can not name: then the code instance gets no
+[`ReadTrace`](@ref). [`materialize_inference_edges`](@ref) leaves each entry out of the edges,
+and [`compute_read_trace`](@ref) collects the entries.
+"""
+struct CalleeRead
+    callee::Union{Nothing,MethodInstance}
+    kind::UInt8
+end
+
+"""
+    ReadTrace
+
+The callees of a code instance from which the compiler took more than the summary: the result
+type, the exception type, the constant result, the effects and the escape facts. `copies` holds
+each callee whose body the code holds: an inlined copy, or a result of an inference or an
+interpretation of the body with constant arguments. `values` holds each callee that ran at
+compile time, so that the code holds a value of its run. The trace also has the reads of each
+work that has no code instance of its own and that the code holds through a local proof.
+
+A code instance that the compiler publishes stores its trace as an analysis result. A code
+instance with no trace was not made by inference, or read a callee that the compiler can not
+name.
+"""
+struct ReadTrace
+    copies::SimpleVector
+    values::SimpleVector
+end
+
+const NO_READS = ReadTrace(Core.svec(), Core.svec())
+
 const InferenceCacheEntry = Union{InferenceResult,LocalInferenceResult}
 function InferenceResult(mi::MethodInstance, 𝕃::AbstractLattice=fallback_lattice)
     argtypes = matching_cache_argtypes(𝕃, mi)

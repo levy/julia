@@ -113,6 +113,10 @@ function finish!(interp::AbstractInterpreter, caller::InferenceState, validation
         # A tombstoned CI is never published nor used as an edge: its callers copy its
         # internal edges instead. So there is no need to materialize its edges.
         edges = result.tombstone ? Core.svec() : result_edges(interp, caller)
+        if !result.tombstone
+            trace = compute_read_trace(internal_result_edges(caller))
+            trace === nothing || stack_analysis_result!(result, trace)
+        end
         #@assert max_world <= get_world_counter() || isempty(edges)
         ci = result.ci
         mi = result.linfo

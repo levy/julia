@@ -1468,7 +1468,8 @@ function const_prop_inference_proof(frame::InferenceState, result::MethodCallRes
             proof_worlds(inference_proof(result.call_result)))
     end
     if concrete_eval_result !== nothing
-        add_result_proof!(proof_edges, concrete_eval_result.const_result)
+        # the run is of the callee of `frame`, which names it when the result does not
+        add_result_proof!(proof_edges, concrete_eval_result.const_result, frame.linfo)
         valid_worlds = intersect(valid_worlds,
             proof_worlds(inference_proof(concrete_eval_result.const_result)))
     end

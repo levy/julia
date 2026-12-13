@@ -19,6 +19,7 @@ function concrete_eval_invoke(interp::AbstractInterpreter, ci::CodeInstance, arg
     effects = decode_effects(ci.ipo_purity_bits)
     if (is_foldable(effects) && is_all_const_arg(argtypes, #=start=#1) &&
         (is_nonoverlayed(interp) || is_nonoverlayed(effects)))
+        push_callee_read!(parent.edges, get_ci_mi(ci), READ_VALUE)
         args = collect_const_args(argtypes, #=start=#1)
         value = try
             Core._call_in_world_total(world, args...)
@@ -34,6 +35,7 @@ function concrete_eval_invoke(interp::AbstractInterpreter, ci::CodeInstance, arg
         src = ci_get_source(interp, ci)
         newirsv = IRInterpretationState(interp, ci, mi, argtypes, src)
         if newirsv !== nothing
+            push_callee_read!(parent.edges, mi, READ_COPY)
             assign_parentchild!(newirsv, parent)
             result = ir_abstract_constant_propagation(interp, newirsv)
             update_valid_age!(parent, world, newirsv.valid_worlds)

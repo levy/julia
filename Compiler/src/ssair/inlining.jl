@@ -869,6 +869,7 @@ function resolve_todo(mi::MethodInstance, call_result::Union{Nothing,LocalInfere
         return compileable_specialization(target, effects, et, info, state)
 
     ir, spec_info, debuginfo = retrieve_ir_for_inlining(mi, src, true)
+    push_callee_read!(et.edges, mi, READ_COPY)
     return InliningTodo(mi, ir, spec_info, debuginfo, effects)
 end
 
@@ -1507,6 +1508,7 @@ function semiconcrete_result_item(result::SemiConcreteResult,
 
     preserve_local_sources = OptimizationParams(state.interp).preserve_local_sources
     ir, _, debuginfo = retrieve_ir_for_inlining(mi, result.ir, preserve_local_sources)
+    push_callee_read!(et.edges, mi, READ_COPY)
     return InliningTodo(mi, ir, result.spec_info, debuginfo, result.effects)
 end
 
@@ -1592,6 +1594,7 @@ function handle_modifyop!_call!(ir::IRCode, idx::Int, stmt::Expr, info::ModifyOp
     info, edge = info_edge
     case = compileable_specialization(edge, Effects(), InliningEdgeTracker(state), info, state)
     case === nothing && return nothing
+    push_callee_read!(state.edges, read_callee(case.invoke), READ_COPY)
     stmt.head = :invoke_modify
     pushfirst!(stmt.args, case.invoke)
     ir[SSAValue(idx)][:stmt] = stmt

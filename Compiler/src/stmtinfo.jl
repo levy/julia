@@ -118,6 +118,9 @@ function _materialize_inference_edges!(edges::Vector{Any}, source::Union{Vector{
                 end
             end
             i = last + 1
+        elseif edge isa CalleeRead
+            # a read goes into the trace of the code instance, not into its edges
+            i += 1
         elseif edge isa Union{Method,MethodInstance,CodeInstance,Core.Binding}
             i += 1
             seen = haskey(standalone, edge)
@@ -138,14 +141,23 @@ end
 
 function materialize_inference_edges(source::Union{Vector{Any},SimpleVector})
     has_local_proof = false
+    has_read = false
     for edge in source
         if edge isa LocalInferenceProof
             has_local_proof = true
             break
+        elseif edge isa CalleeRead
+            has_read = true
         end
     end
     if !has_local_proof
-        return source isa SimpleVector ? source : Core.svec(source...)
+        has_read || return source isa SimpleVector ? source : Core.svec(source...)
+        kept = Any[]
+        sizehint!(kept, length(source))
+        for edge in source
+            edge isa CalleeRead || push!(kept, edge)
+        end
+        return Core.svec(kept...)
     end
     edges = Any[]
     sizehint!(edges, length(source))
@@ -203,8 +215,106 @@ end
 function add_result_proof!(edges::Vector{Any}, result::Union{Nothing,InferredCallResult},
                            @nospecialize(paired_edge=nothing))
     result === nothing && return nothing
+    add_callee_read!(edges, result, paired_edge)
     add_inference_proof!(edges, inference_proof(result), paired_edge)
     return nothing
+end
+
+read_callee(edge::CodeInstance) = get_ci_mi(edge)
+read_callee(edge::MethodInstance) = edge
+read_callee(@nospecialize(edge)) = nothing
+
+function push_callee_read!(edges::Vector{Any}, callee::Union{Nothing,MethodInstance},
+                           kind::UInt8)
+    read = CalleeRead(callee, kind)
+    for edge in edges
+        edge === read && return nothing
+    end
+    push!(edges, read)
+    return nothing
+end
+
+"""
+    add_callee_read!(edges::Vector{Any}, result::InferredCallResult, paired_edge)
+
+Add a [`CalleeRead`](@ref) to `edges` when the caller takes more than the summary of the callee
+from `result`. A result of an inference with constant arguments is a copy, a result of a run at
+compile time is a value, and a result of an interpretation of the body is a copy. A result of
+the inference of the callee for the types of the call gives only the summary. `paired_edge` names
+the callee when `result` does not.
+"""
+function add_callee_read!(edges::Vector{Any}, result::LocalInferenceResult,
+                          @nospecialize(paired_edge))
+    inf_result = result.result
+    inf_result.overridden_by_const === nothing && return nothing
+    push_callee_read!(edges, inf_result.linfo, READ_COPY)
+    return nothing
+end
+function add_callee_read!(edges::Vector{Any}, result::ConcreteResult, @nospecialize(paired_edge))
+    callee = read_callee(result.edge === nothing ? paired_edge : result.edge)
+    push_callee_read!(edges, callee, READ_VALUE)
+    return nothing
+end
+function add_callee_read!(edges::Vector{Any}, result::SemiConcreteResult,
+                          @nospecialize(paired_edge))
+    push_callee_read!(edges, get_ci_mi(result.edge), READ_COPY)
+    return nothing
+end
+function add_callee_read!(edges::Vector{Any}, ::InferredCallResult, @nospecialize(paired_edge))
+    push_callee_read!(edges, nothing, READ_COPY)
+    return nothing
+end
+
+"""
+    compute_read_trace(source::Union{Vector{Any},SimpleVector}) -> Union{Nothing,ReadTrace}
+
+Collect the [`CalleeRead`](@ref) entries of the internal edge stream `source`, and of each local
+proof that it holds, into a [`ReadTrace`](@ref). Return `nothing` when an entry names no callee.
+"""
+function compute_read_trace(source::Union{Vector{Any},SimpleVector})
+    has_entry = false
+    for edge in source
+        if edge isa Union{CalleeRead,LocalInferenceProof}
+            has_entry = true
+            break
+        end
+    end
+    has_entry || return NO_READS
+    copies = Any[]
+    values = Any[]
+    complete = collect_callee_reads!(copies, values, IdSet{MethodInstance}(),
+        IdSet{MethodInstance}(), IdSet{LocalInferenceProof}(), source)
+    complete || return nothing
+    isempty(copies) && isempty(values) && return NO_READS
+    return ReadTrace(Core.svec(copies...), Core.svec(values...))
+end
+
+function collect_callee_reads!(copies::Vector{Any}, values::Vector{Any},
+                               seen_copies::IdSet{MethodInstance},
+                               seen_values::IdSet{MethodInstance},
+                               seen_proofs::IdSet{LocalInferenceProof},
+                               source::Union{Vector{Any},SimpleVector})
+    for edge in source
+        if edge isa CalleeRead
+            callee = edge.callee
+            callee === nothing && return false
+            if edge.kind === READ_VALUE
+                if !(callee in seen_values)
+                    push!(seen_values, callee)
+                    push!(values, callee)
+                end
+            elseif !(callee in seen_copies)
+                push!(seen_copies, callee)
+                push!(copies, callee)
+            end
+        elseif edge isa LocalInferenceProof
+            edge in seen_proofs && continue
+            push!(seen_proofs, edge)
+            collect_callee_reads!(copies, values, seen_copies, seen_values, seen_proofs,
+                edge.edges) || return false
+        end
+    end
+    return true
 end
 
 """

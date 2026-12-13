@@ -1652,6 +1652,7 @@ function try_inline_finalizer!(ir::IRCode, argexprs::Vector{Any}, idx::Int,
 
     # Ok, we're committed to inlining the finalizer
     add_inlining_edge!(et, code)
+    push_callee_read!(et.edges, mi, READ_COPY)
 
     # TODO: Should there be a special line number node for inlined finalizers?
     inline_at = ir[SSAValue(idx)][:line]
