@@ -885,3 +885,65 @@ let (match, worlds) = Core.Compiler._findsup(Tuple{typeof(ambigpair_f), Int, Int
     @test match === nothing
     @test worlds.min_world > wc_ambigpair
 end
+
+# a caller that a tool keeps valid after a change of its callee runs the code in the place of the
+# callee in each world from the change on, and the old code in a world before the change
+module KeptCaller
+    g(x::Int) = x + 1
+    m(x::Int) = g(x) * 10
+    caller_m(x::Int) = (@noinline m(x)) + 0
+    @noinline h(x::Int) = x + 1
+    caller_h(x::Int) = h(x) + 0
+    instance(f, types) = Base.specialize_method(Base._which(Base.signature_type(f, types)))
+    method_in_place(method, world) = ccall(:jl_method_in_place, Any, (Any, UInt), method, world)
+    call_instance(f, mi::Core.MethodInstance, x) =
+        let args = Any[x]
+            GC.@preserve args ccall(:jl_invoke, Any, (Any, Ptr{Any}, UInt32, Any), f, pointer(args), 1, mi)
+        end
+    # infer a caller and store its source, with no machine code
+    function infer_only(f, types)
+        interp = Base.Compiler.NativeInterpreter(Base.get_world_counter())
+        return Base.Compiler.typeinf_ext(interp, instance(f, types), Base.Compiler.SOURCE_MODE_NOT_REQUIRED)::Core.CodeInstance
+    end
+end
+const kept_m = KeptCaller.infer_only(KeptCaller.caller_m, (Int,))
+const kept_h = KeptCaller.infer_only(KeptCaller.caller_h, (Int,))
+for kept in (kept_m, kept_h)
+    @test kept.invoke == C_NULL
+    @test kept.inferred !== nothing
+end
+const old_h = which(KeptCaller.h, (Int,))
+const old_h_instance = KeptCaller.instance(KeptCaller.h, (Int,))
+const wc_kept = get_world_counter()
+KeptCaller.g(x::Int) = x + 2
+@noinline KeptCaller.h(x::Int) = x + 2
+const new_h = which(KeptCaller.h, (Int,))
+@test new_h !== old_h
+for kept in (kept_m, kept_h)
+    @test kept.max_world < get_world_counter()
+    @atomic kept.max_world = typemax(UInt)
+end
+@test KeptCaller.method_in_place(old_h, get_world_counter()) === new_h
+@test KeptCaller.method_in_place(old_h, wc_kept) === old_h
+@test KeptCaller.method_in_place(new_h, get_world_counter()) === new_h
+# a call of the current world runs the new code, also through the instance of the old method
+@test KeptCaller.caller_m(1) === 30
+@test KeptCaller.caller_h(1) === 3
+@test kept_m.invoke != C_NULL
+@test kept_h.invoke != C_NULL
+@test KeptCaller.call_instance(KeptCaller.h, old_h_instance, 1) === 3
+# a call of a world before the change runs the old code
+@test Base.invoke_in_world(wc_kept, KeptCaller.caller_m, 1) === 20
+@test Base.invoke_in_world(wc_kept, KeptCaller.caller_h, 1) === 2
+@test Base.invoke_in_world(wc_kept, KeptCaller.call_instance, KeptCaller.h, old_h_instance, 1) === 2
+# a second replacement extends the chain, and a deletion gives back the method before it
+@noinline KeptCaller.h(x::Int) = x + 3
+const newest_h = which(KeptCaller.h, (Int,))
+@test KeptCaller.method_in_place(old_h, get_world_counter()) === newest_h
+@test KeptCaller.call_instance(KeptCaller.h, old_h_instance, 1) === 4
+Base.delete_method(newest_h)
+@test KeptCaller.method_in_place(old_h, get_world_counter()) === new_h
+@test KeptCaller.call_instance(KeptCaller.h, old_h_instance, 1) === 3
+Base.delete_method(new_h)
+@test KeptCaller.method_in_place(old_h, get_world_counter()) === old_h
+@test KeptCaller.call_instance(KeptCaller.h, old_h_instance, 1) === 2

@@ -2987,6 +2987,49 @@ JL_DLLEXPORT jl_value_t *jl_get_ext_backinterferences(jl_method_t *method) JL_NO
     return record == NULL ? jl_nothing : record;
 }
 
+// ---- replaced methods: the method in the place of a method in a world ----
+// A method that replaces a method of an equal signature is noted here: the key is the replaced
+// method, the value is the typemap entry of the method that replaces it. The insert always
+// replaces the newest method of the signature that is valid, so the methods of one signature
+// form one chain, in the order of their worlds. A replacement that follows a deletion extends
+// the chain at its end. The table is written under the world_counter_lock and read with no lock.
+_Atomic(jl_genericmemory_t*) jl_replaced_methods JL_GLOBALLY_ROOTED = NULL;
+
+static void note_replacement(jl_method_t *replaced, jl_typemap_entry_t *newentry) JL_CANSAFEPOINT
+{
+    jl_genericmemory_t *table = jl_atomic_load_relaxed(&jl_replaced_methods);
+    if (table == NULL)
+        table = (jl_genericmemory_t*)jl_an_empty_memory_any;
+    jl_method_t *last = replaced;
+    jl_typemap_entry_t *next = (jl_typemap_entry_t*)jl_eqtable_get(table, (jl_value_t*)last, NULL);
+    while (next != NULL) {
+        last = next->func.method;
+        next = (jl_typemap_entry_t*)jl_eqtable_get(table, (jl_value_t*)last, NULL);
+    }
+    table = jl_eqtable_put(table, (jl_value_t*)last, (jl_value_t*)newentry, NULL);
+    jl_atomic_store_release(&jl_replaced_methods, table);
+}
+
+// The method that a call of `world` runs for the signature of `m`: the newest method of the
+// chain of `m` whose entry is valid in `world`, or `m` when no method of the chain is. A method
+// that keeps METHOD_SIG_LATEST_WHICH was never replaced.
+JL_DLLEXPORT jl_method_t *jl_method_in_place(jl_method_t *m JL_PROPAGATES_ROOT, size_t world) JL_NOTSAFEPOINT
+{
+    if (jl_atomic_load_relaxed(&m->dispatch_status) & METHOD_SIG_LATEST_WHICH)
+        return m;
+    jl_genericmemory_t *table = jl_atomic_load_acquire(&jl_replaced_methods);
+    if (table == NULL)
+        return m;
+    jl_method_t *in_place = m;
+    jl_typemap_entry_t *next = (jl_typemap_entry_t*)jl_eqtable_get(table, (jl_value_t*)m, NULL);
+    while (next != NULL && jl_atomic_load_relaxed(&next->min_world) <= world) {
+        if (world <= jl_atomic_load_relaxed(&next->max_world))
+            in_place = next->func.method;
+        next = (jl_typemap_entry_t*)jl_eqtable_get(table, (jl_value_t*)next->func.method, NULL);
+    }
+    return in_place;
+}
+
 // Is `m`, in the interference set of a method of the image at linkage blob `image`
 // activating with its record, a method of another image the record covers? The
 // methods of the activating image itself are not replayed: the image carries
@@ -4091,6 +4134,7 @@ void jl_method_table_activate_with_record(jl_typemap_entry_t *newentry, jl_array
         env.dispatch_bits &= ~METHOD_SIG_NO_LOSERS;
         // Clear METHOD_SIG_LATEST_WHICH bit
         jl_atomic_store_relaxed(&m->dispatch_status, 0);
+        note_replacement(m, newentry);
         // Take over the interference list from the replaced method.
         // (TODO: we should consider recomputing it instead, since type-equal
         // doesn't imply more-specific-equal: an inherited edge may misstate
@@ -4695,10 +4739,40 @@ static jl_value_t *normalize_to_cacheable_sig(jl_method_instance_t *mi JL_PROPAG
     return mi2->specTypes;
 }
 
+// The instance of `in_place` for the types of `mi`, an instance of a method that `in_place`
+// replaced. The unspecialized instance gives the unspecialized instance.
+static jl_method_instance_t *get_instance_in_place(jl_method_instance_t *mi, jl_method_t *in_place JL_PROPAGATES_ROOT) JL_CANSAFEPOINT
+{
+    jl_method_t *def = mi->def.method;
+    if (mi == jl_atomic_load_relaxed(&def->unspecialized)) {
+        jl_method_instance_t *unspec = jl_get_unspecialized(in_place);
+        return (jl_value_t*)unspec == jl_nothing ? NULL : unspec;
+    }
+    jl_svec_t *env = jl_emptysvec;
+    JL_GC_PUSH1(&env);
+    jl_value_t *ti = jl_type_intersection_env(mi->specTypes, (jl_value_t*)in_place->sig, &env);
+    jl_method_instance_t *mi2 = NULL;
+    if (ti != jl_bottom_type)
+        mi2 = jl_specializations_get_linfo(in_place, mi->specTypes, env);
+    JL_GC_POP();
+    return mi2;
+}
+
 static jl_code_instance_t *jl_compile_method_very_internal(jl_method_instance_t *mi JL_PROPAGATES_ROOT, size_t world,
     jl_value_t *F, jl_value_t **args, uint32_t nargs,
     enum internal_compilation_triggers cause) JL_CANSAFEPOINT
 {
+    // A call of `world` that asks for an instance of a method that another method replaced in
+    // `world` runs the instance of the method in its place, for the same types.
+    if (jl_is_method(mi->def.value)) {
+        jl_method_t *in_place = jl_method_in_place(mi->def.method, world);
+        if (in_place != mi->def.method) {
+            jl_method_instance_t *mi2 = get_instance_in_place(mi, in_place);
+            if (mi2 != NULL)
+                mi = mi2;
+        }
+    }
+
     // Quick check if we already have a compiled result
     // (which also catches any builtin functions).
     jl_code_instance_t *codeinst = jl_method_compiled(mi, world);
@@ -5326,6 +5400,15 @@ STATIC_INLINE jl_value_t *_jl_invoke(jl_value_t *F, jl_value_t **args, uint32_t 
 JL_DLLEXPORT jl_value_t *jl_invoke(jl_value_t *F, jl_value_t **args, uint32_t nargs, jl_method_instance_t *mfunc)
 {
     size_t world = jl_current_task->world_age;
+    // An instance of a method that another method replaced in `world` can have code that is
+    // valid in `world`: an inference in an older world gives it an open range of worlds. Its
+    // call takes the compile path, which runs the instance of the method in its place.
+    if (jl_is_method(mfunc->def.value)) {
+        jl_method_t *def = mfunc->def.method;
+        if (!(jl_atomic_load_relaxed(&def->dispatch_status) & METHOD_SIG_LATEST_WHICH) &&
+            jl_method_in_place(def, world) != def)
+            return _jl_invoke_compile(F, args, nargs, mfunc, world, TRIGGER_FOREIGN);
+    }
     return _jl_invoke(F, args, nargs, mfunc, world, TRIGGER_FOREIGN);
 }
 

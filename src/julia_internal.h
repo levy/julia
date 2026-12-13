@@ -1650,6 +1650,10 @@ void jl_method_table_activate_with_record(jl_typemap_entry_t *newentry, jl_array
 // The ext_backinterferences of a method: It is the back direction of `interferences`, computed for external methods during incremental precompile.
 JL_DLLEXPORT jl_value_t *jl_get_ext_backinterferences(jl_method_t *method) JL_NOTSAFEPOINT;
 extern JL_DLLEXPORT jl_genericmemory_t *jl_ext_backinterferences JL_GLOBALLY_ROOTED;
+// The methods that methods of an equal signature replaced (gf.c), and the method in the place of
+// a method in a world.
+extern _Atomic(jl_genericmemory_t*) jl_replaced_methods JL_GLOBALLY_ROOTED;
+JL_DLLEXPORT jl_method_t *jl_method_in_place(jl_method_t *m JL_PROPAGATES_ROOT, size_t world) JL_NOTSAFEPOINT;
 // GC configuration baked into generated code; must match between an image and the runtime that loads it.
 JL_DLLEXPORT const char *jl_gc_image_abi(void) JL_NOTSAFEPOINT;
 

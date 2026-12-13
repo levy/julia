@@ -1760,6 +1760,30 @@ function ci_has_invoke(code::CodeInstance)
     return (@atomic :monotonic code.invoke) !== C_NULL
 end
 
+"""
+    method_in_place(method::Method, world::UInt) -> Method
+
+The method that a call of `world` runs for the signature of `method`: the method of an equal
+signature that replaced `method` and is valid in `world`, or `method` itself.
+"""
+method_in_place(method::Method, world::UInt) =
+    ccall(:jl_method_in_place, Any, (Any, UInt), method, world)::Method
+
+"""
+    ci_is_current(code::CodeInstance, world::UInt) -> Bool
+
+Tell if a call of `world` can run `code`: `code` is valid in `world`, and its method is the method
+in its place in `world`. The JIT and the compile ahead of time do not compile a callee that is not
+current. A direct call of it goes through `jl_invoke`, which runs the instance of the method in
+place.
+"""
+function ci_is_current(code::CodeInstance, world::UInt)
+    code.min_world <= world <= code.max_world || return false
+    def = get_ci_mi(code).def
+    def isa Method || return true
+    return method_in_place(def, world) === def
+end
+
 const CI_FLAGS_FROM_IMAGE = 0b0100
 function ci_from_image(code::CodeInstance)
     return (@atomic :monotonic code.flags) & CI_FLAGS_FROM_IMAGE != 0
@@ -2267,6 +2291,12 @@ function add_codeinsts_to_jit!(interp::AbstractInterpreter, ci, source_mode::UIn
                 continue
             end
         end
+        # A callee that a call of this world can not run is not compiled: the call of it goes
+        # through `jl_invoke`, which runs the instance of the method in place.
+        if callee !== ci && !ci_is_current(callee, get_inference_world(workqueue.interp))
+            markinspected!(workqueue, callee)
+            continue
+        end
         src = ci_get_source(interp, callee)
         if !isa(src, CodeInfo)
             newcallee = typeinf_ext(workqueue.interp, callee.def, source_mode) # always SOURCE_MODE_ABI
@@ -2337,8 +2367,9 @@ function compile!(codeinfos::Vector{Any}, workqueue::CompilationQueue;
             isinspected(workqueue, item) && continue
             # if this method is generally visible to the current compilation world,
             # and this is either the primary world, or not applicable in the primary world
-            # then we want to compile and emit this
-            if item.def.primary_world <= world
+            # then we want to compile and emit this; a method that another method replaced
+            # in this world is not compiled for it
+            if item.def.primary_world <= world && method_in_place(item.def, world) === item.def
                 ci = typeinf_ext(interp, item, SOURCE_MODE_GET_SOURCE)
                 ci isa CodeInstance && push!(workqueue, ci)
             end
@@ -2361,6 +2392,12 @@ function compile!(codeinfos::Vector{Any}, workqueue::CompilationQueue;
             isinspected(workqueue, callee) && continue
             mi = get_ci_mi(callee)
             if !has_valid_abi_sparams(mi)
+                markinspected!(workqueue, callee)
+                continue
+            end
+            # A callee that a call of this world can not run is not compiled: the call of it
+            # goes through `jl_invoke`, which runs the instance of the method in place.
+            if !ci_is_current(callee, world)
                 markinspected!(workqueue, callee)
                 continue
             end

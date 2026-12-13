@@ -498,6 +498,9 @@ function compile_and_emit_native(worlds::Vector{UInt},
             mi = mi::MethodInstance
             mi in seen && continue
             push!(seen, mi)
+            # an instance of a method that another method replaced is not stored
+            def = mi.def
+            def isa Method && method_in_place(def, latestworld) !== def && continue
             ci = typeinf_ext(interp, mi, SOURCE_MODE_NOT_REQUIRED)
             if ci isa CodeInstance
                 push!(inferred, ci)
