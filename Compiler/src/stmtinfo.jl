@@ -317,6 +317,64 @@ function collect_callee_reads!(copies::Vector{Any}, values::Vector{Any},
     return true
 end
 
+get_read_trace(@nospecialize(result)) = result isa ReadTrace ? result : nothing
+
+"""
+    add_read_trace!(target::CodeInstance, source::CodeInstance)
+
+Add the reads of the trace of `source` to the trace of `target`. The compiler calls this when it
+compiles the source of the inference of `source` into `target`, an equivalent code instance of
+the cache: the machine code of `target` then takes from each callee what `source` took. When
+`source` has no trace, `target` loses its trace, because no trace then names all that its machine
+code took.
+"""
+function add_read_trace!(target::CodeInstance, source::CodeInstance)
+    target === source && return nothing
+    old = traverse_analysis_results(get_read_trace, target)
+    old === nothing && return nothing
+    new = traverse_analysis_results(get_read_trace, source)
+    if new === nothing
+        trace = nothing
+    else
+        copies = add_new_reads(old.copies, new.copies)
+        values = add_new_reads(old.values, new.values)
+        copies === old.copies && values === old.values && return nothing
+        trace = ReadTrace(copies, values)
+    end
+    target.analysis_results = replace_read_trace(target.analysis_results::AnalysisResults, trace)
+    return nothing
+end
+
+function add_new_reads(old::SimpleVector, new::SimpleVector)
+    added = nothing
+    for callee in new
+        has_callee = false
+        for known in old
+            if known === callee
+                has_callee = true
+                break
+            end
+        end
+        has_callee && continue
+        added === nothing && (added = Any[old...])
+        push!(added, callee)
+    end
+    return added === nothing ? old : Core.svec(added...)
+end
+
+function replace_read_trace(chain::AnalysisResults, trace::Union{Nothing,ReadTrace})
+    others = Any[]
+    while isdefined(chain, :next)
+        chain.result isa ReadTrace || push!(others, chain.result)
+        chain = chain.next
+    end
+    for i = length(others):-1:1
+        chain = AnalysisResults(others[i], chain)
+    end
+    trace === nothing || (chain = AnalysisResults(trace, chain))
+    return chain
+end
+
 """
     info::MethodMatchInfo <: CallInfo
 

@@ -2293,6 +2293,7 @@ function add_codeinsts_to_jit!(interp::AbstractInterpreter, ci, source_mode::UIn
             else
                 # use an existing CI from the cache, if there is available one that is compatible
                 callee === ci && (ci = cached)
+                add_read_trace!(cached, callee)
                 callee = cached
             end
             # `callee` is about to be emitted while absent from the native
@@ -2393,6 +2394,7 @@ function compile!(codeinfos::Vector{Any}, workqueue::CompilationQueue;
                         code_cache(interp)[mi] = callee
                     else
                         # Use an existing CI from the cache, if there is available one that is compatible
+                        add_read_trace!(cached, callee)
                         callee = cached
                     end
                 end

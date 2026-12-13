@@ -479,19 +479,22 @@ end
         singleton.call_results[1] = Compiler.ConcreteResult(ci2, Compiler.Effects())
         edges = Any[]
         Compiler.add_edges!(edges, singleton)
-        @test edges == Any[ci1, match.method.sig, ci2]
+        # A concrete result is a value of its callee, so the stream names the callee as a read.
+        read2 = Compiler.CalleeRead(Compiler.get_ci_mi(ci2), Compiler.READ_VALUE)
+        read1 = Compiler.CalleeRead(Compiler.get_ci_mi(ci1), Compiler.READ_VALUE)
+        @test edges == Any[ci1, read2, match.method.sig, ci2]
 
         singleton.call_results[1] = Compiler.ConcreteResult(ci1, Compiler.Effects())
         empty!(edges)
         Compiler.add_edges!(edges, singleton)
-        @test edges == Any[ci1]
+        @test edges == Any[ci1, read1]
 
         flat_stream = Core.svec(1, atype, ci2)
         flat = Compiler.LocalInferenceProof(Compiler.WorldRange(world), flat_stream)
         singleton.call_results[1] = Compiler.ConcreteResult(ci1, Compiler.Effects(); proof=flat)
         empty!(edges)
         Compiler.add_edges!(edges, singleton)
-        @test edges == Any[ci1, flat]
+        @test edges == Any[ci1, read1, flat]
         materialized = Compiler.materialize_inference_edges(edges)
         @test materialized[1] === ci1
         @test all(i -> materialized[i + 1] === flat_stream[i], eachindex(flat_stream))
@@ -500,7 +503,7 @@ end
             Compiler.ConcreteResult(ci2, Compiler.Effects()), atype)
         empty!(edges)
         Compiler.add_edges!(edges, invoke)
-        @test edges == Any[atype, ci1, match.method.sig, ci2]
+        @test edges == Any[atype, ci1, read2, match.method.sig, ci2]
 
         local_inf = Compiler.InferenceResult(mi, Compiler.typeinf_lattice(interp))
         local_inf.result = Int
@@ -659,6 +662,41 @@ end
         inline_upgraded = Any[match.method]
         Compiler.add_inlining_edge!(inline_upgraded, ci1)
         @test only(inline_upgraded) === ci1
+    end
+
+    @testset "the trace of reused code takes the reads of the new source" begin
+        get_trace(ci) = Compiler.traverse_analysis_results(Compiler.get_read_trace, ci)
+        function make_code(results...)
+            chain = Compiler.NULL_ANALYSIS_RESULTS
+            for result in reverse(results)
+                chain = Compiler.AnalysisResults(result, chain)
+            end
+            return Core.CodeInstance(mi, owner, Any, Any, nothing, nothing, zero(Int32),
+                typemin(UInt), typemax(UInt), zero(UInt32), chain, nothing, Core.svec())
+        end
+        other_mi = Compiler.specialize_method(only(Base._methods_by_ftype(
+            Tuple{typeof(identity),Int}, -1, world)))
+        old_trace = Compiler.ReadTrace(Core.svec(mi), Core.svec())
+        new_trace = Compiler.ReadTrace(Core.svec(mi, other_mi), Core.svec(other_mi))
+        target = make_code(:other_result, old_trace)
+        Compiler.add_read_trace!(target, make_code(new_trace))
+        trace = get_trace(target)
+        @test collect(trace.copies) == Any[mi, other_mi]
+        @test collect(trace.values) == Any[other_mi]
+        @test target.analysis_results.next.result === :other_result
+
+        same = make_code(old_trace)
+        Compiler.add_read_trace!(same, make_code(Compiler.ReadTrace(Core.svec(mi), Core.svec())))
+        @test get_trace(same) === old_trace
+
+        unknown = make_code(old_trace, :other_result)
+        Compiler.add_read_trace!(unknown, make_code(:other_result))
+        @test get_trace(unknown) === nothing
+        @test unknown.analysis_results.result === :other_result
+
+        no_trace = make_code(:other_result)
+        Compiler.add_read_trace!(no_trace, make_code(new_trace))
+        @test get_trace(no_trace) === nothing
     end
 end
 
