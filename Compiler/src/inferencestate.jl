@@ -692,10 +692,13 @@ function InferenceState(result::InferenceResult, cache_mode::UInt8, interp::Abst
     # prepare an InferenceState object for inferring lambda
     world = get_inference_world(interp)
     mi = result.linfo
-    src = retrieve_code_info(mi, world)
+    src, read = retrieve_code_info_and_read(mi, world)
     src === nothing && return nothing
     maybe_validate_code(mi, src, "lowered")
-    return InferenceState(result, src, cache_mode, interp)
+    frame = InferenceState(result, src, cache_mode, interp)
+    # the frame took the result of a run of the generator: its trace holds it
+    read === nothing || push!(frame.edges, read)
+    return frame
 end
 InferenceState(result::InferenceResult, src::CodeInfo, cache_mode::UInt8, interp::I) where {I<:AbstractInterpreter} =
     InferenceState{I}(result, src, cache_mode, interp)

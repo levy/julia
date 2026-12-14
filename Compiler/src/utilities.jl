@@ -107,7 +107,18 @@ function get_cached_uninferred(mi::MethodInstance, world::UInt)
     ccall(:jl_cached_uninferred, Any, (Any, UInt), mi.cache, world)::CodeInstance
 end
 
-function retrieve_code_info(mi::MethodInstance, world::UInt)
+retrieve_code_info(mi::MethodInstance, world::UInt) = retrieve_code_info_and_read(mi, world)[1]
+
+"""
+    retrieve_code_info_and_read(mi::MethodInstance, world::UInt)
+
+Return the source of `mi` for an inference in `world`, as `retrieve_code_info` gives it, and the
+[`GeneratedRead`](@ref) of the body when the method of `mi` has a generator. The value of the
+read is a copy of what the run of the generator gave, made before the inference changes the
+source, or `nothing` when the generator gave no body. The read is `nothing` for a method with no
+generator.
+"""
+function retrieve_code_info_and_read(mi::MethodInstance, world::UInt)
     def = mi.def
     if !isa(def, Method)
         ci = get_cached_uninferred(mi, world)
@@ -116,14 +127,19 @@ function retrieve_code_info(mi::MethodInstance, world::UInt)
         # (short-lived) top-level thunk, but set it to NULL anyway, so we
         # can catch it if somebody tries to read it again by accident.
         # @atomic ci.inferred = C_NULL
-        return src
+        return src, nothing
     end
-    c = hasgenerator(def) ? get_staged(mi, world) : nothing
+    c = nothing
+    read = nothing
+    if hasgenerator(def)
+        c = get_staged(mi, world)
+        read = GeneratedRead(mi, READ_BODY, c === nothing ? nothing : copy(c))
+    end
     if c === nothing && isdefined(def, :source)
         src = def.source
         if src === nothing
             # can happen in images built with --strip-ir
-            return nothing
+            return nothing, read
         elseif isa(src, String)
             c = ccall(:jl_uncompress_ir, Ref{CodeInfo}, (Any, Ptr{Cvoid}, Any), def, C_NULL, src)
         else
@@ -151,9 +167,9 @@ function retrieve_code_info(mi::MethodInstance, world::UInt)
     end
     if c isa CodeInfo
         c.parent = mi
-        return c
+        return c, read
     end
-    return nothing
+    return nothing, read
 end
 
 function get_compileable_sig(method::Method, @nospecialize(atype), sparams::SimpleVector)

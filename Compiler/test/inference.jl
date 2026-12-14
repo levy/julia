@@ -676,17 +676,19 @@ end
         end
         other_mi = Compiler.specialize_method(only(Base._methods_by_ftype(
             Tuple{typeof(identity),Int}, -1, world)))
-        old_trace = Compiler.ReadTrace(Core.svec(mi), Core.svec())
-        new_trace = Compiler.ReadTrace(Core.svec(mi, other_mi), Core.svec(other_mi))
+        old_trace = Compiler.ReadTrace(Core.svec(mi), Core.svec(), Core.svec())
+        body_read = Compiler.GeneratedRead(other_mi, Compiler.READ_BODY, nothing)
+        new_trace = Compiler.ReadTrace(Core.svec(mi, other_mi), Core.svec(other_mi), Core.svec(body_read))
         target = make_code(:other_result, old_trace)
         Compiler.add_read_trace!(target, make_code(new_trace))
         trace = get_trace(target)
         @test collect(trace.copies) == Any[mi, other_mi]
         @test collect(trace.values) == Any[other_mi]
+        @test collect(trace.generated) == Any[body_read]
         @test target.analysis_results.next.result === :other_result
 
         same = make_code(old_trace)
-        Compiler.add_read_trace!(same, make_code(Compiler.ReadTrace(Core.svec(mi), Core.svec())))
+        Compiler.add_read_trace!(same, make_code(Compiler.ReadTrace(Core.svec(mi), Core.svec(), Core.svec())))
         @test get_trace(same) === old_trace
 
         unknown = make_code(old_trace, :other_result)
@@ -727,7 +729,7 @@ atomic_trace_caller(box::AtomicTraceBox, y::Int) = @atomic box.x atomic_trace_op
     @test instance(atomic_trace_level_2) in copies
     @test !(instance(atomic_trace_level_3) in copies)
 
-    old = Base.Compiler.ReadTrace(Core.svec(instance(atomic_trace_op)), Core.svec())
+    old = Base.Compiler.ReadTrace(Core.svec(instance(atomic_trace_op)), Core.svec(), Core.svec())
     make_code(chain) = Core.CodeInstance(instance(atomic_trace_op), nothing, Any, Any, nothing, nothing,
         zero(Int32), typemin(UInt), typemax(UInt), zero(UInt32), chain, nothing, Core.svec())
     target = make_code(Base.Compiler.AnalysisResults(old, Base.Compiler.NULL_ANALYSIS_RESULTS))
@@ -737,6 +739,71 @@ atomic_trace_caller(box::AtomicTraceBox, y::Int) = @atomic box.x atomic_trace_op
     no_trace = make_code(Base.Compiler.NULL_ANALYSIS_RESULTS)
     Base.Compiler.add_copy_reads!(no_trace, Any[instance(atomic_trace_level_1)])
     @test Base.Compiler.traverse_analysis_results(Base.Compiler.get_read_trace, no_trace) === nothing
+end
+
+# The trace of a code instance holds what each run of a generator gave to its inference: the body
+# of each frame of a generated method, and the method for the limit of a recursion that a caller
+# read from the body of a callee.
+const generated_trace_ticks = Ref(0)
+@noinline generated_trace_tick(x::Int) = (generated_trace_ticks[] += 1; x)
+@generated function generated_trace_body(x)
+    return :(generated_trace_tick(x) * 2)
+end
+# The caller infers the callee with a constant argument, in a frame of its own inference.
+generated_trace_constant(y::Int) = generated_trace_body(1) + y
+function generated_trace_optional(x)
+    if @generated
+        return x <: Integer ? :(x + 1) : :(x + 2)
+    else
+        return x + 1
+    end
+end
+# The caller makes the inference infer the instance for the type `Any`.
+generated_trace_optional_caller(r::Base.RefValue{Any}) = generated_trace_optional(r[])
+@generated function generated_trace_recurse(x)
+    return x <: Integer ? :(generated_trace_recurse(Float64(x))) : :(x)
+end
+
+@testset "the trace of a frame of a generated method" begin
+    instance(f, types...) = Base.method_instance(f, types)
+    function find_trace(f, types...)
+        ci = instance(f, types...).cache
+        while ci.owner !== nothing
+            ci = ci.next
+        end
+        return Base.Compiler.traverse_analysis_results(Base.Compiler.get_read_trace, ci)
+    end
+    find_reads(trace, kind) = [read for read in trace.generated if read.kind === kind]
+    world = Base.get_world_counter()
+
+    @test precompile(generated_trace_body, (Int,))
+    body = only(find_reads(find_trace(generated_trace_body, Int), Base.Compiler.READ_BODY))
+    @test body.instance === instance(generated_trace_body, Int)
+    # the value is the body of the run, before the inference changed it
+    @test body.value isa Core.CodeInfo
+    @test body.value.ssavaluetypes isa Int
+    again = Base.Compiler.get_staged(body.instance, world)
+    @test body.value.code == again.code
+    @test body.value.slotnames == again.slotnames
+
+    @test precompile(generated_trace_constant, (Int,))
+    @test any(read -> read.instance === instance(generated_trace_body, Int),
+              find_reads(find_trace(generated_trace_constant, Int), Base.Compiler.READ_BODY))
+
+    # the generator can not run for a type that is not concrete: the frame takes the source of
+    # the method, and the entry says that the run gave no body
+    @test precompile(generated_trace_optional_caller, (Base.RefValue{Any},))
+    optional = only(find_reads(find_trace(generated_trace_optional, Any), Base.Compiler.READ_BODY))
+    @test optional.instance === instance(generated_trace_optional, Any)
+    @test optional.value === nothing
+
+    # a caller in a recursion reads the method for the limit of the recursion from the body of
+    # the callee, when the generator is not the standard stub
+    @test only(methods(generated_trace_recurse)).generator isa Base.SyntaxGeneratedFunctionStub
+    @test precompile(generated_trace_recurse, (Int,))
+    limit = find_reads(find_trace(generated_trace_recurse, Int), Base.Compiler.READ_LIMIT_METHOD)
+    @test any(read -> read.instance === instance(generated_trace_recurse, Float64) && read.value === nothing,
+              limit)
 end
 
 let comparison = Tuple{X, X} where X<:Tuple

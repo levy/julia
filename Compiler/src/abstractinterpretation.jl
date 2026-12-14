@@ -813,7 +813,7 @@ function edge_matches_sv(interp::I, frame::AbsIntState,
     # The other `CodeInfo`s we inspect will already have this field inflated, so we just
     # access it directly instead (to avoid regeneration).
     world = get_inference_world(interp)
-    callee_method2 = method_for_inference_heuristics(method, sig, sparams, world)
+    callee_method2 = method_for_inference_heuristics(method, sig, sparams, world, sv)
     inf_method2 = method_for_inference_limit_heuristics(frame)
     if callee_method2 !== inf_method2 # limit only if user token match
         return false
@@ -852,18 +852,19 @@ function edge_matches_sv(interp::I, frame::AbsIntState,
     return true
 end
 
-# This function is used for computing alternate limit heuristics
-function method_for_inference_heuristics(method::Method, @nospecialize(sig), sparams::SimpleVector, world::UInt)
+# This function is used for computing alternate limit heuristics. When it runs the generator of
+# the callee, it writes a `GeneratedRead` of the method that it gives into the internal edge
+# stream of `caller`.
+function method_for_inference_heuristics(method::Method, @nospecialize(sig), sparams::SimpleVector, world::UInt,
+                                         caller::Union{Nothing,AbsIntState}=nothing)
     if (hasgenerator(method) && !(method.generator isa Core.GeneratedFunctionStub) &&
         may_invoke_generator(method, sig, sparams))
         mi = specialize_method(method, sig, sparams)
         cinfo = get_staged(mi, world)
-        if isa(cinfo, CodeInfo)
-            method2 = cinfo.method_for_inference_limit_heuristics
-            if method2 isa Method
-                return method2
-            end
-        end
+        method2 = isa(cinfo, CodeInfo) ? cinfo.method_for_inference_limit_heuristics : nothing
+        method2 isa Method || (method2 = nothing)
+        caller === nothing || push_generated_read!(caller.edges, mi, READ_LIMIT_METHOD, method2)
+        return method2
     end
     return nothing
 end

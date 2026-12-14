@@ -229,6 +229,30 @@ struct CalleeRead
     kind::UInt8
 end
 
+const READ_BODY = 0x03
+const READ_LIMIT_METHOD = 0x04
+
+"""
+    GeneratedRead
+
+An entry of the internal edge stream of an inference: the inference took a result of a run of the
+generator of `instance`. `kind` is `READ_BODY` when a frame of `instance` took the body of the run
+as its source: `value` is a copy of the body that the run gave, made before the inference changed
+it, or `nothing` when the generator gave no body and the frame took the source of the method.
+`kind` is `READ_LIMIT_METHOD` when a caller read the method for the limit of a recursion from the
+body: `value` is that method, or `nothing`. A later run of the generator for `instance` in another
+world can give another result, and a reader of the trace can compare the two.
+[`materialize_inference_edges`](@ref) leaves each entry out of the edges, and
+[`compute_read_trace`](@ref) collects the entries.
+"""
+struct GeneratedRead
+    instance::MethodInstance
+    kind::UInt8
+    value::Any
+end
+
+const ReadEntry = Union{CalleeRead,GeneratedRead}
+
 """
     ReadTrace
 
@@ -239,6 +263,10 @@ interpretation of the body with constant arguments. `values` holds each callee t
 compile time, so that the code holds a value of its run. The trace also has the reads of each
 work that has no code instance of its own and that the code holds through a local proof.
 
+`generated` holds a [`GeneratedRead`](@ref) for each result of a run of a generator that the
+inference took: the body of each frame of a method with a generator, and the method for the limit
+of a recursion that a caller read from the body of a callee.
+
 A code instance that the compiler publishes stores its trace as an analysis result. A code
 instance with no trace was not made by inference, or read a callee that the compiler can not
 name.
@@ -246,9 +274,10 @@ name.
 struct ReadTrace
     copies::SimpleVector
     values::SimpleVector
+    generated::SimpleVector
 end
 
-const NO_READS = ReadTrace(Core.svec(), Core.svec())
+const NO_READS = ReadTrace(Core.svec(), Core.svec(), Core.svec())
 
 const InferenceCacheEntry = Union{InferenceResult,LocalInferenceResult}
 function InferenceResult(mi::MethodInstance, 𝕃::AbstractLattice=fallback_lattice)

@@ -118,7 +118,7 @@ function _materialize_inference_edges!(edges::Vector{Any}, source::Union{Vector{
                 end
             end
             i = last + 1
-        elseif edge isa CalleeRead
+        elseif edge isa ReadEntry
             # a read goes into the trace of the code instance, not into its edges
             i += 1
         elseif edge isa Union{Method,MethodInstance,CodeInstance,Core.Binding}
@@ -146,7 +146,7 @@ function materialize_inference_edges(source::Union{Vector{Any},SimpleVector})
         if edge isa LocalInferenceProof
             has_local_proof = true
             break
-        elseif edge isa CalleeRead
+        elseif edge isa ReadEntry
             has_read = true
         end
     end
@@ -155,7 +155,7 @@ function materialize_inference_edges(source::Union{Vector{Any},SimpleVector})
         kept = Any[]
         sizehint!(kept, length(source))
         for edge in source
-            edge isa CalleeRead || push!(kept, edge)
+            edge isa ReadEntry || push!(kept, edge)
         end
         return Core.svec(kept...)
     end
@@ -235,6 +235,22 @@ function push_callee_read!(edges::Vector{Any}, callee::Union{Nothing,MethodInsta
 end
 
 """
+    push_generated_read!(edges::Vector{Any}, instance::MethodInstance, kind::UInt8, value)
+
+Add a [`GeneratedRead`](@ref) to the internal edge stream `edges`, when the stream has no equal
+entry.
+"""
+function push_generated_read!(edges::Vector{Any}, instance::MethodInstance, kind::UInt8,
+                              @nospecialize(value))
+    read = GeneratedRead(instance, kind, value)
+    for edge in edges
+        edge === read && return nothing
+    end
+    push!(edges, read)
+    return nothing
+end
+
+"""
     add_callee_read!(edges::Vector{Any}, result::InferredCallResult, paired_edge)
 
 Add a [`CalleeRead`](@ref) to `edges` when the caller takes more than the summary of the callee
@@ -268,13 +284,14 @@ end
 """
     compute_read_trace(source::Union{Vector{Any},SimpleVector}) -> Union{Nothing,ReadTrace}
 
-Collect the [`CalleeRead`](@ref) entries of the internal edge stream `source`, and of each local
-proof that it holds, into a [`ReadTrace`](@ref). Return `nothing` when an entry names no callee.
+Collect the [`CalleeRead`](@ref) and [`GeneratedRead`](@ref) entries of the internal edge stream
+`source`, and of each local proof that it holds, into a [`ReadTrace`](@ref). Return `nothing`
+when an entry names no callee.
 """
 function compute_read_trace(source::Union{Vector{Any},SimpleVector})
     has_entry = false
     for edge in source
-        if edge isa Union{CalleeRead,LocalInferenceProof}
+        if edge isa Union{ReadEntry,LocalInferenceProof}
             has_entry = true
             break
         end
@@ -282,20 +299,23 @@ function compute_read_trace(source::Union{Vector{Any},SimpleVector})
     has_entry || return NO_READS
     copies = Any[]
     values = Any[]
-    complete = collect_callee_reads!(copies, values, IdSet{MethodInstance}(),
+    generated = Any[]
+    complete = collect_callee_reads!(copies, values, generated, IdSet{MethodInstance}(),
         IdSet{MethodInstance}(), IdSet{LocalInferenceProof}(), source)
     complete || return nothing
-    isempty(copies) && isempty(values) && return NO_READS
-    return ReadTrace(Core.svec(copies...), Core.svec(values...))
+    isempty(copies) && isempty(values) && isempty(generated) && return NO_READS
+    return ReadTrace(Core.svec(copies...), Core.svec(values...), Core.svec(generated...))
 end
 
-function collect_callee_reads!(copies::Vector{Any}, values::Vector{Any},
+function collect_callee_reads!(copies::Vector{Any}, values::Vector{Any}, generated::Vector{Any},
                                seen_copies::IdSet{MethodInstance},
                                seen_values::IdSet{MethodInstance},
                                seen_proofs::IdSet{LocalInferenceProof},
                                source::Union{Vector{Any},SimpleVector})
     for edge in source
-        if edge isa CalleeRead
+        if edge isa GeneratedRead
+            any(@nospecialize(known) -> known === edge, generated) || push!(generated, edge)
+        elseif edge isa CalleeRead
             callee = edge.callee
             callee === nothing && return false
             if edge.kind === READ_VALUE
@@ -310,8 +330,8 @@ function collect_callee_reads!(copies::Vector{Any}, values::Vector{Any},
         elseif edge isa LocalInferenceProof
             edge in seen_proofs && continue
             push!(seen_proofs, edge)
-            collect_callee_reads!(copies, values, seen_copies, seen_values, seen_proofs,
-                edge.edges) || return false
+            collect_callee_reads!(copies, values, generated, seen_copies, seen_values,
+                seen_proofs, edge.edges) || return false
         end
     end
     return true
@@ -338,8 +358,10 @@ function add_read_trace!(target::CodeInstance, source::CodeInstance)
     else
         copies = add_new_reads(old.copies, new.copies)
         values = add_new_reads(old.values, new.values)
-        copies === old.copies && values === old.values && return nothing
-        trace = ReadTrace(copies, values)
+        generated = add_new_reads(old.generated, new.generated)
+        copies === old.copies && values === old.values && generated === old.generated &&
+            return nothing
+        trace = ReadTrace(copies, values, generated)
     end
     target.analysis_results = replace_read_trace(target.analysis_results::AnalysisResults, trace)
     return nothing
@@ -360,23 +382,23 @@ function add_copy_reads!(target::CodeInstance, callees::Vector{Any})
     copies = add_new_reads(old.copies, Core.svec(callees...))
     copies === old.copies && return nothing
     target.analysis_results = replace_read_trace(target.analysis_results::AnalysisResults,
-        ReadTrace(copies, old.values))
+        ReadTrace(copies, old.values, old.generated))
     return nothing
 end
 
 function add_new_reads(old::SimpleVector, new::SimpleVector)
     added = nothing
-    for callee in new
-        has_callee = false
+    for read in new
+        has_read = false
         for known in old
-            if known === callee
-                has_callee = true
+            if known === read
+                has_read = true
                 break
             end
         end
-        has_callee && continue
+        has_read && continue
         added === nothing && (added = Any[old...])
-        push!(added, callee)
+        push!(added, read)
     end
     return added === nothing ? old : Core.svec(added...)
 end

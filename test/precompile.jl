@@ -1995,6 +1995,39 @@ precompile_test_harness("the trace of a caller with an atomic modify") do load_p
     @test readlines(cmd) == ["1 => 3", "true", "true", "true", "false"]
 end
 
+precompile_test_harness("the trace of a generated method in a package file") do load_path
+    write(joinpath(load_path, "GeneratedBodyTrace.jl"),
+          """
+          module GeneratedBodyTrace
+          @generated function made(x)
+              return :(x * 2)
+          end
+          precompile(made, (Int,))
+          end
+          """)
+    Base.compilecache(Base.PkgId("GeneratedBodyTrace"))
+    # The trace of the loaded code holds the body that the run of the generator gave, and a new
+    # run in the process of the load gives the same body.
+    script = """
+        using GeneratedBodyTrace
+        const M = GeneratedBodyTrace
+        mi = Base.method_instance(M.made, (Int,))
+        ci = mi.cache
+        while ci.owner !== nothing
+            ci = ci.next
+        end
+        trace = Base.Compiler.traverse_analysis_results(Base.Compiler.get_read_trace, ci)
+        body = only(trace.generated)
+        println(body.instance === mi, " ", body.kind === Base.Compiler.READ_BODY)
+        again = Base.Compiler.get_staged(mi, Base.get_world_counter())
+        println(body.value.code == again.code, " ", body.value.slotnames == again.slotnames)
+        """
+    pathsep = Sys.iswindows() ? ';' : ':'
+    cmd = addenv(`$(Base.julia_cmd()) --startup-file=no -e $script`,
+                 "JULIA_LOAD_PATH" => join(LOAD_PATH, pathsep), "JULIA_DEPOT_PATH" => join(DEPOT_PATH, pathsep))
+    @test readlines(cmd) == ["true true", "true true"]
+end
+
 @testset "issue 38149" begin
     M = Module()
     @eval M begin
