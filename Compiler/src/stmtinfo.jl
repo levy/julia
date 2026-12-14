@@ -345,6 +345,25 @@ function add_read_trace!(target::CodeInstance, source::CodeInstance)
     return nothing
 end
 
+"""
+    add_copy_reads!(target::CodeInstance, callees::Vector{Any})
+
+Add each method instance of `callees` to the copies of the trace of `target`. The compiler calls
+this when the machine code of `target` can hold a copy of the body of each one. A `target` with
+no trace stays with no trace.
+"""
+function add_copy_reads!(target::CodeInstance, callees::Vector{Any})
+    isempty(callees) && return nothing
+    isdefined(target, :analysis_results) || return nothing
+    old = traverse_analysis_results(get_read_trace, target)
+    old === nothing && return nothing
+    copies = add_new_reads(old.copies, Core.svec(callees...))
+    copies === old.copies && return nothing
+    target.analysis_results = replace_read_trace(target.analysis_results::AnalysisResults,
+        ReadTrace(copies, old.values))
+    return nothing
+end
+
 function add_new_reads(old::SimpleVector, new::SimpleVector)
     added = nothing
     for callee in new

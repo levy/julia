@@ -1958,6 +1958,43 @@ precompile_test_harness("a request for an instance that compiles as another inst
     @test readlines(cmd) == ["Int64", "Any"]
 end
 
+precompile_test_harness("the trace of a caller with an atomic modify") do load_path
+    write(joinpath(load_path, "AtomicModifyTrace.jl"),
+          """
+          module AtomicModifyTrace
+          mutable struct Box
+              @atomic x::Int
+          end
+          level_3(a::Int, b::Int) = a + b
+          level_2(a::Int, b::Int) = @noinline level_3(a, b)
+          level_1(a::Int, b::Int) = @noinline level_2(a, b)
+          apply(a::Int, b::Int) = @noinline level_1(a, b)
+          change!(box::Box, y::Int) = @atomic box.x apply y
+          precompile(change!, (Box, Int))
+          end
+          """)
+    Base.compilecache(Base.PkgId("AtomicModifyTrace"))
+    # In an image, LLVM copies `apply`, `level_1` and `level_2` into `change!`. The call makes
+    # machine code also when the cache file has none.
+    script = """
+        using AtomicModifyTrace
+        const M = AtomicModifyTrace
+        println(M.change!(M.Box(1), 2))
+        ci = Base.method_instance(M.change!, (M.Box, Int)).cache
+        while ci.owner !== nothing || ci.invoke == C_NULL
+            ci = ci.next
+        end
+        trace = Base.Compiler.traverse_analysis_results(Base.Compiler.get_read_trace, ci)
+        for f in (M.apply, M.level_1, M.level_2, M.level_3)
+            println(Base.method_instance(f, (Int, Int)) in trace.copies)
+        end
+        """
+    pathsep = Sys.iswindows() ? ';' : ':'
+    cmd = addenv(`$(Base.julia_cmd()) --startup-file=no -e $script`,
+                 "JULIA_LOAD_PATH" => join(LOAD_PATH, pathsep), "JULIA_DEPOT_PATH" => join(DEPOT_PATH, pathsep))
+    @test readlines(cmd) == ["1 => 3", "true", "true", "true", "false"]
+end
+
 @testset "issue 38149" begin
     M = Module()
     @eval M begin

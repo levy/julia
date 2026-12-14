@@ -700,6 +700,45 @@ end
     end
 end
 
+# LLVM can copy the body of a callee of the function of an atomic modify into the caller, for two
+# levels below that function. The trace of the caller names each such callee.
+mutable struct AtomicTraceBox
+    @atomic x::Int
+end
+atomic_trace_level_3(a::Int, b::Int) = a + b
+atomic_trace_level_2(a::Int, b::Int) = @noinline atomic_trace_level_3(a, b)
+atomic_trace_level_1(a::Int, b::Int) = @noinline atomic_trace_level_2(a, b)
+atomic_trace_op(a::Int, b::Int) = @noinline atomic_trace_level_1(a, b)
+atomic_trace_caller(box::AtomicTraceBox, y::Int) = @atomic box.x atomic_trace_op y
+
+@testset "the trace of a caller with an atomic modify" begin
+    instance(f) = Base.method_instance(f, (Int, Int))
+    @test precompile(atomic_trace_caller, (AtomicTraceBox, Int))
+    @test Base.invokelatest(atomic_trace_caller, AtomicTraceBox(1), 2) == (1 => 3)
+    # The native compiler compiled the caller, so the trace is an object of `Base.Compiler`.
+    ci = Base.method_instance(atomic_trace_caller, (AtomicTraceBox, Int)).cache
+    while ci.owner !== nothing || ci.invoke == C_NULL
+        ci = ci.next
+    end
+    trace = Base.Compiler.traverse_analysis_results(Base.Compiler.get_read_trace, ci)
+    copies = collect(trace.copies)
+    @test instance(atomic_trace_op) in copies
+    @test instance(atomic_trace_level_1) in copies
+    @test instance(atomic_trace_level_2) in copies
+    @test !(instance(atomic_trace_level_3) in copies)
+
+    old = Base.Compiler.ReadTrace(Core.svec(instance(atomic_trace_op)), Core.svec())
+    make_code(chain) = Core.CodeInstance(instance(atomic_trace_op), nothing, Any, Any, nothing, nothing,
+        zero(Int32), typemin(UInt), typemax(UInt), zero(UInt32), chain, nothing, Core.svec())
+    target = make_code(Base.Compiler.AnalysisResults(old, Base.Compiler.NULL_ANALYSIS_RESULTS))
+    Base.Compiler.add_copy_reads!(target, Any[instance(atomic_trace_op), instance(atomic_trace_level_1)])
+    added = Base.Compiler.traverse_analysis_results(Base.Compiler.get_read_trace, target)
+    @test collect(added.copies) == Any[instance(atomic_trace_op), instance(atomic_trace_level_1)]
+    no_trace = make_code(Base.Compiler.NULL_ANALYSIS_RESULTS)
+    Base.Compiler.add_copy_reads!(no_trace, Any[instance(atomic_trace_level_1)])
+    @test Base.Compiler.traverse_analysis_results(Base.Compiler.get_read_trace, no_trace) === nothing
+end
+
 let comparison = Tuple{X, X} where X<:Tuple
     sig = Tuple{X, X} where X<:comparison
     ref = Tuple{X, X} where X

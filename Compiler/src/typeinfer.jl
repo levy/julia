@@ -2268,6 +2268,108 @@ jit_cache_root!(::InternalCodeCache, ::CodeInstance) = nothing
 jit_cache_root!(cache::OverlayCodeCache, ci::CodeInstance) =
     jit_cache_root!(cache.globalcache, ci)
 
+# The count of levels of callees, below the function of an atomic modify, whose body LLVM can
+# copy into the caller. `ExpandAtomicModifyPass` (`src/llvm-expand-atomic-modify.cpp`) inlines
+# the helper of the code generator and the function of the modify. Then it inlines the function
+# that the last body calls with the old value, while its count of attempts is at most 3: the
+# helper, the function of the modify, and this count of levels below it.
+const ATOMIC_MODIFY_COPY_LEVELS = 2
+
+"""
+    trace_atomic_modify_copies!(codeinsts::Vector{Any}, sources::Vector{Any})
+
+Add to the trace of each code instance of one compile the callees whose body LLVM can copy into
+its machine code through an atomic modify. `codeinsts` and `sources` hold the code instances
+that the compiler gives to the code generator together, each with its source.
+
+The inline step traces the function of the modify of each statement `:invoke_modify`. LLVM can
+also copy a callee of that function, for `ATOMIC_MODIFY_COPY_LEVELS` levels. So the trace takes
+each callee that a statement `:invoke` names in the source of the function of the modify, and in
+the source of each such callee, down to that count of levels. A source is one of `sources`, or
+the stored source of the code instance: the code generator reads no other source. A callee with
+no source there has no body in the module, and LLVM can not copy it.
+"""
+function trace_atomic_modify_copies!(codeinsts::Vector{Any}, sources::Vector{Any})
+    by_instance = nothing
+    for i = 1:length(codeinsts)
+        src = sources[i]
+        src isa CodeInfo || continue
+        callees = nothing
+        for stmt in src.code
+            isexpr(stmt, :(=)) && (stmt = stmt.args[2])
+            isexpr(stmt, :invoke_modify) || continue
+            op = stmt.args[1]
+            op isa CodeInstance || continue
+            if by_instance === nothing
+                by_instance = IdDict{MethodInstance,Vector{Any}}()
+                for j = 1:length(codeinsts)
+                    sources[j] isa CodeInfo || continue
+                    push!(get!(Vector{Any}, by_instance, get_ci_mi(codeinsts[j]::CodeInstance)), sources[j])
+                end
+            end
+            callees === nothing && (callees = Any[])
+            collect_invoked_callees!(callees, by_instance, op, ATOMIC_MODIFY_COPY_LEVELS)
+        end
+        callees === nothing || add_copy_reads!(codeinsts[i]::CodeInstance, callees)
+    end
+    return nothing
+end
+
+# The same for the list of a compile ahead of time, which holds each code instance before its
+# source, and other items alone.
+function trace_atomic_modify_copies!(codeinfos::Vector{Any})
+    codeinsts, sources = Any[], Any[]
+    i = 1
+    while i < length(codeinfos)
+        item = codeinfos[i]
+        if item isa CodeInstance
+            push!(codeinsts, item)
+            push!(sources, codeinfos[i + 1])
+            i += 2
+        else
+            i += 1
+        end
+    end
+    return trace_atomic_modify_copies!(codeinsts, sources)
+end
+
+# Add to `callees` each method instance that a statement `:invoke` names in a source of `code`,
+# and in the sources of those callees, for `levels` levels.
+function collect_invoked_callees!(callees::Vector{Any}, by_instance::IdDict{MethodInstance,Vector{Any}},
+                                  code::CodeInstance, levels::Int)
+    for src in find_module_sources(by_instance, code)
+        for stmt in (src::CodeInfo).code
+            isexpr(stmt, :(=)) && (stmt = stmt.args[2])
+            isexpr(stmt, :invoke) || continue
+            edge = stmt.args[1]
+            callee = edge isa CodeInstance ? get_ci_mi(edge) : edge
+            callee isa MethodInstance || continue
+            is_known = false
+            for known in callees
+                if known === callee
+                    is_known = true
+                    break
+                end
+            end
+            is_known || push!(callees, callee)
+            edge isa CodeInstance && levels > 1 &&
+                collect_invoked_callees!(callees, by_instance, edge, levels - 1)
+        end
+    end
+    return nothing
+end
+
+# The sources from which the code generator can emit the body of `code` into a module: each
+# source of the compile for its method instance, or with none, its stored source.
+function find_module_sources(by_instance::IdDict{MethodInstance,Vector{Any}}, code::CodeInstance)
+    found = get(by_instance, get_ci_mi(code), nothing)
+    found === nothing || return found
+    isdefined(code, :inferred) || return ()
+    inferred = @atomic :monotonic code.inferred
+    inferred isa String && (inferred = _uncompressed_ir(code, inferred))
+    return inferred isa CodeInfo ? (inferred,) : ()
+end
+
 function add_codeinsts_to_jit!(interp::AbstractInterpreter, ci, source_mode::UInt8)
     source_mode == SOURCE_MODE_ABI || return ci
     ci isa CodeInstance && !ci_has_invoke(ci) || return ci
@@ -2334,6 +2436,7 @@ function add_codeinsts_to_jit!(interp::AbstractInterpreter, ci, source_mode::UIn
         push!(codeinsts, callee)
         push!(srcs, src)
     end
+    trace_atomic_modify_copies!(codeinsts, srcs)
     ccall(:jl_add_codeinsts_to_jit, Cvoid, (Any, Any), codeinsts, srcs)
     return ci
 end
@@ -2485,6 +2588,9 @@ function typeinf_ext_toplevel(methods::Vector{Any}, worlds::Vector{UInt}, trim_m
     if trim_mode != TRIM_NO && trim_mode != TRIM_UNSAFE
         verify_typeinf_trim(codeinfos, trim_mode == TRIM_UNSAFE_WARN)
     end
+
+    # The code generator emits the bodies of `codeinfos` into one image.
+    trace_atomic_modify_copies!(codeinfos)
 
     # Build the ordered list of CodeInstances to store in the image's method
     # caches. This is kept as its own array (rather than being recovered from
