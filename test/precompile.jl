@@ -5764,6 +5764,41 @@ precompile_test_harness("JIT names of image methods") do dir
     end
 end
 
+precompile_test_harness("code levels of a package image") do dir
+    # The image compiles the code of a module at the level that the module asks
+    # for with `@optlevel`, in partitions of its own, and the other code at the
+    # level of the image. The calls between the two levels go both ways.
+    write(joinpath(dir, "ImageLevels.jl"),
+          """
+          module ImageLevels
+              @noinline high(x::Int) = 2x
+              module Low
+                  Base.Experimental.@optlevel 0
+                  import ..high
+                  @noinline low(x::Int) = high(x) + 1
+                  precompile(low, (Int,))
+              end
+              up(x::Int) = Low.low(x) * 3
+              precompile(up, (Int,))
+          end
+          """)
+    image_stderr = IOBuffer()
+    withenv("JULIA_IMAGE_TIMINGS" => "1") do
+        Base.compilecache(Base.PkgId("ImageLevels"), image_stderr)
+    end
+    options = Base.JLOptions()
+    if options.use_pkgimages == 1 && options.opt_level > 0 && options.opt_level_min == 0
+        levels = match(r"Partition levels: \[([0-9, ]*)\]", String(take!(image_stderr)))
+        @test levels !== nothing
+        if levels !== nothing
+            @test sort!(unique(parse.(Int, split(levels[1], ", ")))) == [0, min(Int(options.opt_level), 3)]
+        end
+    end
+    @eval using ImageLevels
+    @test invokelatest(@eval(() -> ImageLevels.Low.low(4))) == 9
+    @test invokelatest(@eval(() -> ImageLevels.up(4))) == 27
+end
+
 # A worker whose parent gets killed should not keep precompiling as an orphan
 @testset "precompilation worker exits with its parent" begin
     julia = `$(Base.julia_cmd()) --startup-file=no`

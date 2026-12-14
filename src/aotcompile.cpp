@@ -1637,6 +1637,15 @@ static GlobalVariable *emit_image_header(Module &M, unsigned threads, unsigned n
 }
 
 // Grab fvars and gvars data from the module
+// The element `i` of an array of indexes. LLVM keeps an array that holds only
+// zeros, such as the indexes of a module with one slot, as a ConstantAggregateZero.
+static unsigned get_index_element(const Constant *idxs, unsigned i) {
+    if (auto data = dyn_cast<ConstantDataArray>(idxs))
+        return data->getElementAsInteger(i);
+    assert(isa<ConstantAggregateZero>(idxs) && "an array of indexes must be data or zeros");
+    return 0;
+}
+
 static void get_fvars_gvars(Module &M, DenseMap<GlobalValue *, unsigned> &fvars, DenseMap<GlobalValue *, unsigned> &gvars) {
     auto fvars_gv = M.getGlobalVariable("jl_fvars");
     auto gvars_gv = M.getGlobalVariable("jl_gvars");
@@ -1651,20 +1660,20 @@ static void get_fvars_gvars(Module &M, DenseMap<GlobalValue *, unsigned> &fvars,
     // The index of an entry in the whole image: the slots and the functions of
     // the parts of a store are in a shard of their own, so the indexes can
     // have gaps.
-    auto fidxs = cast<ConstantDataArray>(fvars_idxs->getInitializer());
-    auto gidxs = cast<ConstantDataArray>(gvars_idxs->getInitializer());
+    auto fidxs = fvars_idxs->getInitializer();
+    auto gidxs = gvars_idxs->getInitializer();
     for (unsigned i = 0; i < fvars_init->getNumOperands(); ++i) {
         auto gv = cast<GlobalValue>(fvars_init->getOperand(i)->stripPointerCasts());
         assert(gv && gv->hasName() && "fvar must be a named global");
         assert(!fvars.count(gv) && "Duplicate fvar");
-        fvars[gv] = fidxs->getElementAsInteger(i);
+        fvars[gv] = get_index_element(fidxs, i);
     }
     assert(fvars.size() == fvars_init->getNumOperands());
     for (unsigned i = 0; i < gvars_init->getNumOperands(); ++i) {
         auto gv = cast<GlobalValue>(gvars_init->getOperand(i)->stripPointerCasts());
         assert(gv && gv->hasName() && "gvar must be a named global");
         assert(!gvars.count(gv) && "Duplicate gvar");
-        gvars[gv] = gidxs->getElementAsInteger(i);
+        gvars[gv] = get_index_element(gidxs, i);
     }
     assert(gvars.size() == gvars_init->getNumOperands());
     fvars_gv->eraseFromParent();
@@ -1711,6 +1720,37 @@ static FunctionInfo getFunctionWeight(const Function &F)
     return info;
 }
 
+// The count of the levels of code, -O0 to -O3.
+static constexpr int image_level_count = 4;
+
+// The level of the code of a function: the level of the image, or the level
+// that the module of the function asks for (`@optlevel`) when that is lower,
+// and not below --min-optlevel. The JIT uses this rule for a module of code.
+static int get_function_level(const Function &F) JL_NOTSAFEPOINT
+{
+    int level = std::max<int>(jl_options.opt_level, 0);
+    StringRef value = F.getFnAttribute("julia-optimization-level").getValueAsString();
+    if (value != "") {
+        int asked = value[0] - '0';
+        if (asked >= 0 && asked < level)
+            level = asked;
+    }
+    level = std::max<int>(level, jl_options.opt_level_min);
+    return std::min(level, image_level_count - 1);
+}
+
+// The level of the code of a module: the lowest level of its functions.
+static int get_module_level(const Module &M) JL_NOTSAFEPOINT
+{
+    int level = std::max<int>(std::max<int>(jl_options.opt_level, 0), jl_options.opt_level_min);
+    level = std::min(level, image_level_count - 1);
+    for (auto &F : M) {
+        if (!F.isDeclaration())
+            level = std::min(level, get_function_level(F));
+    }
+    return level;
+}
+
 namespace {
 struct ModuleInfo {
     size_t globals;
@@ -1719,6 +1759,8 @@ struct ModuleInfo {
     size_t insts;
     size_t clones;
     size_t weight;
+    // The count of the different levels of the code of the functions.
+    unsigned levels;
 };
 }  // anonymous namespace
 
@@ -1730,12 +1772,19 @@ static ModuleInfo compute_module_info(Module &M) {
     info.insts = 0;
     info.clones = 0;
     info.weight = 0;
+    info.levels = 0;
+    bool has_level[image_level_count] = {};
     for (auto &G : M.global_values()) {
         if (G.isDeclaration()) {
             continue;
         }
         info.globals++;
         if (auto F = dyn_cast<Function>(&G)) {
+            int level = get_function_level(*F);
+            if (!has_level[level]) {
+                has_level[level] = true;
+                info.levels++;
+            }
             info.funcs++;
             auto func_info = getFunctionWeight(*F);
             info.bbs += func_info.bbs;
@@ -1755,6 +1804,9 @@ struct Partition {
     StringMap<unsigned> fvars;
     StringMap<unsigned> gvars;
     size_t weight;
+    // The level of the code of the partition: for each group of globals that
+    // the partition holds, the lowest level of the functions of the group.
+    int level;
 };
 }  // anonymous namespace
 
@@ -1839,7 +1891,9 @@ static inline bool verify_partitioning(const SmallVectorImpl<Partition> &partiti
     return !bad;
 }
 
-// Chop a module up as equally as possible by weight into threads partitions
+// Chop a module up as equally as possible by weight into threads partitions.
+// The code of different levels goes into different partitions: each level gets
+// a share of the partitions by its weight, and at least one.
 static SmallVector<Partition, 32> partitionModule(Module &M, unsigned threads) {
     //Start by stripping fvars and gvars, which helpfully removes their uses as well
     DenseMap<GlobalValue *, unsigned> fvars, gvars;
@@ -1928,15 +1982,105 @@ static SmallVector<Partition, 32> partitionModule(Module &M, unsigned threads) {
         }
     }
 
-    SmallVector<Partition, 32> partitions(threads);
-    // always get the smallest partition first
-    auto pcomp = [](const Partition *p1, const Partition *p2) {
-        return p1->weight > p2->weight;
-    };
-    std::priority_queue<Partition *, SmallVector<Partition *, 0>, decltype(pcomp)> pq(pcomp);
-    for (unsigned i = 0; i < threads; ++i) {
-        pq.push(&partitions[i]);
+    // The level of a group is the lowest level of its functions, as for a
+    // module in the JIT. A group with no function takes the level that has the
+    // largest weight.
+    SmallVector<int, 0> group_levels(partitioner.nodes.size(), -1);
+    for (unsigned i = 0; i < partitioner.nodes.size(); ++i) {
+        if (auto F = dyn_cast<Function>(partitioner.nodes[i].GV)) {
+            int level = get_function_level(*F);
+            int &group_level = group_levels[partitioner.find(i)];
+            if (group_level < 0 || level < group_level)
+                group_level = level;
+        }
     }
+    size_t level_weights[image_level_count] = {};
+    for (unsigned i = 0; i < partitioner.nodes.size(); ++i) {
+        if (partitioner.find(i) == i && group_levels[i] >= 0)
+            level_weights[group_levels[i]] += partitioner.nodes[i].weight;
+    }
+    int main_level = -1;
+    for (int level = 0; level < image_level_count; ++level) {
+        if (level_weights[level] && (main_level < 0 || level_weights[level] > level_weights[main_level]))
+            main_level = level;
+    }
+    if (main_level < 0)
+        main_level = get_module_level(M);
+    for (unsigned i = 0; i < partitioner.nodes.size(); ++i) {
+        if (partitioner.find(i) == i && group_levels[i] < 0) {
+            group_levels[i] = main_level;
+            level_weights[main_level] += partitioner.nodes[i].weight;
+        }
+    }
+    unsigned levels = 0;
+    int lowest_level = -1;
+    for (int level = image_level_count - 1; level >= 0; --level) {
+        if (level_weights[level]) {
+            levels++;
+            lowest_level = level;
+        }
+    }
+    if (levels > threads) {
+        // The caller gives a partition to each level. If it does not, all code
+        // takes the lowest level, as a module in the JIT does.
+        for (unsigned i = 0; i < partitioner.nodes.size(); ++i) {
+            if (partitioner.find(i) == i)
+                group_levels[i] = lowest_level;
+        }
+        for (int level = 0; level < image_level_count; ++level)
+            level_weights[level] = 0;
+        for (unsigned i = 0; i < partitioner.nodes.size(); ++i) {
+            if (partitioner.find(i) == i)
+                level_weights[lowest_level] += partitioner.nodes[i].weight;
+        }
+        levels = 1;
+    }
+
+    // The count of the partitions of each level: one for each level, then each
+    // next partition goes to the level with the largest weight for each partition.
+    unsigned level_partitions[image_level_count] = {};
+    if (levels == 0) {
+        level_partitions[main_level] = threads;
+    }
+    else {
+        for (int level = 0; level < image_level_count; ++level) {
+            if (level_weights[level])
+                level_partitions[level] = 1;
+        }
+        for (unsigned assigned = levels; assigned < threads; ++assigned) {
+            int best = -1;
+            for (int level = 0; level < image_level_count; ++level) {
+                if (level_weights[level] && (best < 0 ||
+                        level_weights[level] * level_partitions[best] > level_weights[best] * level_partitions[level]))
+                    best = level;
+            }
+            level_partitions[best]++;
+        }
+    }
+
+    // always get the smallest partition first
+    struct PartitionWeightGreater {
+        bool operator()(const Partition *p1, const Partition *p2) const {
+            return p1->weight > p2->weight;
+        }
+    };
+    using PartitionQueue = std::priority_queue<Partition *, SmallVector<Partition *, 0>, PartitionWeightGreater>;
+    SmallVector<Partition, 32> partitions(threads);
+    PartitionQueue queues[image_level_count];
+    // The partitions of the higher levels come first: their code takes longer
+    // for each unit of weight, so the workers start it first.
+    unsigned next_partition = 0;
+    int counter_level = main_level;
+    for (int level = image_level_count - 1; level >= 0; --level) {
+        for (unsigned k = 0; k < level_partitions[level]; ++k) {
+            partitions[next_partition].level = level;
+            queues[level].push(&partitions[next_partition]);
+            next_partition++;
+        }
+        if (level_partitions[level] > level_partitions[counter_level])
+            counter_level = level;
+    }
+    assert(next_partition == threads);
 
     SmallVector<unsigned, 0> idxs(partitioner.nodes.size());
     std::iota(idxs.begin(), idxs.end(), 0);
@@ -1953,6 +2097,7 @@ static SmallVector<Partition, 32> partitionModule(Module &M, unsigned threads) {
         assert(root == i || partitioner.nodes[root].weight == 0);
         if (partitioner.nodes[root].weight) {
             auto &node = partitioner.nodes[root];
+            auto &pq = queues[group_levels[root]];
             auto &P = *pq.top();
             pq.pop();
             auto name = node.GV->getName();
@@ -1989,6 +2134,7 @@ static SmallVector<Partition, 32> partitionModule(Module &M, unsigned threads) {
     for (auto &G : M.globals()) {
         if (G.isDeclaration() || !isCoverageCounter(G))
             continue;
+        auto &pq = queues[counter_level];
         auto &P = *pq.top();
         pq.pop();
         P.globals.insert({G.getName(), true});
@@ -2118,8 +2264,9 @@ static void emit_native(Module &M, TargetMachine &TM, SmallVectorImpl<char> &buf
     emitter.run(M);
 }
 
-// Perform the actual optimization and emission of the output files
-static AOTOutputs add_output_impl(Module &M, TargetMachine &SourceTM, ShardTimers &timers,
+// Perform the actual optimization and emission of the output files, with the
+// passes and the code generation of the level `level`
+static AOTOutputs add_output_impl(Module &M, TargetMachine &SourceTM, ShardTimers &timers, int level,
         bool unopt, bool opt, bool obj, bool asm_) {
     assert((unopt || opt || obj || asm_) && "no output requested");
     AOTOutputs out;
@@ -2131,7 +2278,7 @@ static AOTOutputs add_output_impl(Module &M, TargetMachine &SourceTM, ShardTimer
             SourceTM.Options,
             SourceTM.getRelocationModel(),
             SourceTM.getCodeModel(),
-            SourceTM.getOptLevel()));
+            CodeGenOptLevelFor(level)));
     fixupTM(*TM);
     if (unopt) {
         timers.unopt.startTimer();
@@ -2154,13 +2301,13 @@ static AOTOutputs add_output_impl(Module &M, TargetMachine &SourceTM, ShardTimer
                 SourceTM.Options,
                 SourceTM.getRelocationModel(),
                 SourceTM.getCodeModel(),
-                SourceTM.getOptLevel()));
+                CodeGenOptLevelFor(level)));
         fixupTM(*PMTM);
         auto options = OptimizationOptions::defaults(true, true);
         options.sanitize_memory = jl_options.target_sanitize_memory;
         options.sanitize_thread = jl_options.target_sanitize_thread;
         options.sanitize_address = jl_options.target_sanitize_address;
-        NewPM optimizer{std::move(PMTM), getOptLevel(jl_options.opt_level), options};
+        NewPM optimizer{std::move(PMTM), getOptLevel(level), options};
         {
             TimeTraceScope OptimizeScope("AOT Optimize", M.getModuleIdentifier());
             optimizer.run(M);
@@ -2473,7 +2620,9 @@ static SmallVector<AOTOutputs, 16> add_output(Module &M, TargetMachine &TM, Stri
                 emit_offset_table(M, T_size, gvars, "jl_gvar", "_0"); // module flag "julia.mv.suffix"
                 M.getGlobalVariable("jl_gvar_idxs")->setName("jl_gvar_idxs_0");
             }
-            outputs[0] = add_output_impl(M, TM, timers[0], unopt_out, opt_out, obj_out, asm_out);
+            int level = get_module_level(M);
+            timers[0].desc += " at level " + std::to_string(level);
+            outputs[0] = add_output_impl(M, TM, timers[0], level, unopt_out, opt_out, obj_out, asm_out);
         }
         output_timer.stopTimer();
         // Don't need M anymore
@@ -2501,6 +2650,8 @@ static SmallVector<AOTOutputs, 16> add_output(Module &M, TargetMachine &TM, Stri
     }
     auto partitions = partitionModule(M, threads);
     partition_timer.stopTimer();
+    for (unsigned i = 0; i < threads; ++i)
+        timers[i].desc += " at level " + std::to_string(partitions[i].level);
 
     serialize_timer.startTimer();
     auto serialized = serializeModule(M);
@@ -2569,7 +2720,7 @@ static SmallVector<AOTOutputs, 16> add_output(Module &M, TargetMachine &TM, Stri
                             CU->replaceOperandWith(0, topfile);
                     timers[i].construct.stopTimer();
 
-                    outputs[i] = add_output_impl(*M, TM, timers[i], unopt_out, opt_out, obj_out, asm_out);
+                    outputs[i] = add_output_impl(*M, TM, timers[i], partitions[i].level, unopt_out, opt_out, obj_out, asm_out);
                 }
                 // Merge this thread's time trace into the main thread
                 if (jl_is_timing_trace)
@@ -2644,6 +2795,16 @@ static SmallVector<AOTOutputs, 16> add_output(Module &M, TargetMachine &TM, Stri
             else
                 comma = true;
             dbgs() << p.weight;
+        }
+        dbgs() << "]\n";
+        dbgs() << "Partition levels: [";
+        comma = false;
+        for (auto &p : partitions) {
+            if (comma)
+                dbgs() << ", ";
+            else
+                comma = true;
+            dbgs() << p.level;
         }
         dbgs() << "]\n";
     }
@@ -2889,6 +3050,8 @@ static void jl_dump_native_locked(jl_native_code_desc_t *data, const char *bc_fn
             );
             workers = compute_image_thread_count();
             shards = compute_image_shard_count(module_info, workers);
+            // The code of each level takes a shard of its own.
+            shards = std::max(shards, module_info.levels);
             workers = std::min(workers, shards);
             if (jobserver.active() && workers > 1) {
                 // `shards` is the partition count and `workers` the concurrency
@@ -3319,7 +3482,7 @@ static void compile_part_module(jl_part_object_t &part, TargetMachine &TM) JL_NO
 {
     part.data->TSM_ref->withModuleDo([&](Module &M) JL_NOTSAFEPOINT {
         ShardTimers timers;
-        AOTOutputs out = add_output_impl(M, TM, timers, false, false, true, false);
+        AOTOutputs out = add_output_impl(M, TM, timers, get_module_level(M), false, false, true, false);
         part.obj = std::move(out.obj);
     });
 }
