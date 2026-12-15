@@ -2992,7 +2992,7 @@ JL_DLLEXPORT jl_value_t *jl_get_ext_backinterferences(jl_method_t *method) JL_NO
 // method, the value is the typemap entry of the method that replaces it. The insert always
 // replaces the newest method of the signature that is valid, so the methods of one signature
 // form one chain, in the order of their worlds. A replacement that follows a deletion extends
-// the chain at its end. The table is written under the world_counter_lock and read with no lock.
+// the chain at its end, when a tool names it (`jl_note_method_in_place`). The table is written under the world_counter_lock and read with no lock.
 _Atomic(jl_genericmemory_t*) jl_replaced_methods JL_GLOBALLY_ROOTED = NULL;
 
 static void note_replacement(jl_method_t *replaced, jl_typemap_entry_t *newentry) JL_CANSAFEPOINT
@@ -3403,6 +3403,35 @@ JL_DLLEXPORT void jl_disable_new_worlds(void) JL_CANSAFEPOINT
     jl_gc_write(jl_method_table, jl_method_table->backedges, jl_genericmemory_t, (jl_genericmemory_t*)jl_an_empty_memory_any);
     JL_UNLOCK(&jl_method_table->cache->writelock);
     JL_GC_POP();
+}
+
+// Note that `replacement` is in the place of `replaced`. The insert of a method notes the pair when
+// the method replaces a valid one. A tool that deletes a method and then defines another one of an
+// equal signature in its place calls this, because that insert replaces nothing.
+JL_DLLEXPORT void jl_note_method_in_place(jl_method_t *replaced, jl_method_t *replacement) JL_CANSAFEPOINT
+{
+    if (!jl_types_equal(replaced->sig, replacement->sig))
+        jl_errorf("The method %s has another signature than the method in its place.", jl_symbol_name(replaced->name));
+    jl_typemap_entry_t *entry = do_typemap_search(jl_method_get_table(replacement), replacement);
+    JL_GC_PUSH1(&entry);
+    JL_LOCK(&world_counter_lock);
+    // the methods of a chain are in the order of their worlds, so a chain has no cycle
+    jl_method_t *last = replaced;
+    jl_genericmemory_t *table = jl_atomic_load_relaxed(&jl_replaced_methods);
+    while (table != NULL && last != replacement) {
+        jl_typemap_entry_t *next = (jl_typemap_entry_t*)jl_eqtable_get(table, (jl_value_t*)last, NULL);
+        if (next == NULL)
+            break;
+        last = next->func.method;
+    }
+    int known = last == replacement;
+    int ordered = jl_atomic_load_relaxed(&last->primary_world) < jl_atomic_load_relaxed(&replacement->primary_world);
+    if (!known && ordered)
+        note_replacement(last, entry);
+    JL_UNLOCK(&world_counter_lock);
+    JL_GC_POP();
+    if (!known && !ordered)
+        jl_errorf("The method %s is not newer than the method that it replaces.", jl_symbol_name(replacement->name));
 }
 
 JL_DLLEXPORT void jl_method_table_disable(jl_method_t *method) JL_CANSAFEPOINT

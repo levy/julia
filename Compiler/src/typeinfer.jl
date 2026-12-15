@@ -114,7 +114,7 @@ function finish!(interp::AbstractInterpreter, caller::InferenceState, validation
         # internal edges instead. So there is no need to materialize its edges.
         edges = result.tombstone ? Core.svec() : result_edges(interp, caller)
         if !result.tombstone
-            trace = compute_read_trace(internal_result_edges(caller))
+            trace = compute_read_trace(internal_result_edges(caller), edges)
             trace === nothing || stack_analysis_result!(result, trace)
         end
         #@assert max_world <= get_world_counter() || isempty(edges)
@@ -405,6 +405,10 @@ end
 # record an edge to its MethodInstance. Once the cycle is done, point those edges
 # to the finished CodeInstance instead. Then package caches save that code together
 # with its caller, and invalidating it also invalidates the caller.
+#
+# A recursive call can also use the facts of a frame with a wider signature than that of the
+# call. Its edge names the MethodInstance of the call, which no frame of the cycle finishes, so
+# such a caller gets an edge to the CodeInstance whose facts it used.
 function link_cycle_ci_edges!(frames::Vector{AbsIntState{I}}, cycleid::Int) where {I<:AbstractInterpreter}
     members = IdDict{MethodInstance,CodeInstance}()
     for frameid = cycleid:length(frames)
@@ -422,6 +426,16 @@ function link_cycle_ci_edges!(frames::Vector{AbsIntState{I}}, cycleid::Int) wher
             (edge isa MethodInstance && edge !== caller.linfo) || continue
             ci = get(members, edge, nothing)
             ci === nothing || (edges[i] = ci)
+        end
+    end
+    for frameid = cycleid:length(frames)
+        callee = frames[frameid]::InferenceState
+        ci = get(members, callee.linfo, nothing)
+        ci === nothing && continue
+        for (caller, _) in callee.cycle_backedges
+            caller === callee && continue
+            edges = internal_result_edges(caller)
+            any(@nospecialize(edge) -> edge === ci, edges) || add_inference_proof!(edges, ci)
         end
     end
     return nothing

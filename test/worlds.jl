@@ -947,3 +947,36 @@ Base.delete_method(newest_h)
 Base.delete_method(new_h)
 @test KeptCaller.method_in_place(old_h, get_world_counter()) === old_h
 @test KeptCaller.call_instance(KeptCaller.h, old_h_instance, 1) === 2
+
+# a method that a tool deletes before it defines another one in its place: the insert notes no pair,
+# and the tool notes it
+module MovedCallee
+    @noinline moved(x::Int) = x + 100
+    @noinline other(x::Int) = x
+    caller(x::Int) = moved(x) + 1
+end
+note_method_in_place(old, new) = ccall(:jl_note_method_in_place, Cvoid, (Any, Any), old, new)
+const kept_moved = KeptCaller.infer_only(MovedCallee.caller, (Int,))
+@test kept_moved.invoke == C_NULL
+const old_moved = which(MovedCallee.moved, (Int,))
+const old_moved_instance = KeptCaller.instance(MovedCallee.moved, (Int,))
+const wc_moved = get_world_counter()
+Base.delete_method(old_moved)
+@noinline MovedCallee.moved(x::Int) = x + 1000
+const new_moved = which(MovedCallee.moved, (Int,))
+@test new_moved !== old_moved
+@test KeptCaller.method_in_place(old_moved, get_world_counter()) === old_moved
+note_method_in_place(old_moved, new_moved)
+note_method_in_place(old_moved, new_moved)   # a second note changes nothing
+@test KeptCaller.method_in_place(old_moved, get_world_counter()) === new_moved
+@test KeptCaller.method_in_place(old_moved, wc_moved) === old_moved
+@atomic kept_moved.max_world = typemax(UInt)
+@test MovedCallee.caller(1) === 1002
+@test KeptCaller.call_instance(MovedCallee.moved, old_moved_instance, 1) === 1001
+@test Base.invoke_in_world(wc_moved, KeptCaller.call_instance, MovedCallee.moved, old_moved_instance, 1) === 101
+# a later replacement extends the chain
+@noinline MovedCallee.moved(x::Int) = x + 2000
+@test KeptCaller.method_in_place(old_moved, get_world_counter()) === which(MovedCallee.moved, (Int,))
+@test KeptCaller.call_instance(MovedCallee.moved, old_moved_instance, 1) === 2001
+@test_throws ErrorException note_method_in_place(old_moved, which(MovedCallee.other, (Int,)))
+@test_throws ErrorException note_method_in_place(new_moved, old_moved)

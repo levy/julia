@@ -2762,7 +2762,7 @@ binding_world_hints(world::UInt, sv::AbsIntState) = WorldWithRange(world, sv.val
         gr = GlobalRef(M, s)
         world = get_inference_world(interp)
         valid_worlds, leaf = binding_access_range(gr, binding_world_hints(world, sv), false)
-        update_valid_age!(sv, world, valid_worlds)
+        record_global_read!(sv, world, gr, valid_worlds)
         partition = leaf.partition
         kind = binding_kind(partition)
         if is_some_guard(kind) || kind == PARTITION_KIND_DECLARED
@@ -2863,7 +2863,7 @@ function abstract_eval_rmwglobal!(interp::AbstractInterpreter, sv::AbsIntState, 
             end
             world = get_inference_world(interp)
             valid_worlds, leaf = binding_access_range(gr, binding_world_hints(world, sv), true)
-            update_valid_age!(sv, world, valid_worlds)
+            record_global_read!(sv, world, gr, valid_worlds)
             partition = leaf.partition
             rte = abstract_eval_partition_load(interp, leaf)
             (srt, sexct) = global_assignment_binding_rt_exct(interp, partition, v)
@@ -3784,7 +3784,7 @@ function abstract_eval_isdefinedglobal(interp::AbstractInterpreter, mod::Module,
 
     world = get_inference_world(interp)
     valid_worlds, leaf = binding_access_range(gr, binding_world_hints(world, sv), false)
-    update_valid_age!(sv, world, valid_worlds)
+    record_global_read!(sv, world, gr, valid_worlds)
     rte = abstract_eval_partition_load(interp, leaf)
     if rte.exct == Union{}
         rt = Const(true)
@@ -4136,10 +4136,18 @@ end
 globalref_singleton(g::GlobalRef, src::Union{CodeInfo, IRCode, IncrementalCompact}) =
     partition_singleton(globalref_leaf_partition(g, src))
 
+# The one way in which an inference reads a global: the code is valid only in the worlds in which the
+# read gives the same, and the frame gets an entry for the read (`GlobalRead`).
+function record_global_read!(sv::AbsIntState, world::UInt, g::Union{GlobalRef, Core.Binding}, valid_worlds::WorldRange)
+    update_valid_age!(sv, world, valid_worlds)
+    push_global_read!(sv.edges, convert(Core.Binding, g))
+    return nothing
+end
+
 function lookup_binding_partition!(interp::AbstractInterpreter, g::Union{GlobalRef, Core.Binding}, sv::AbsIntState)
     world = get_inference_world(interp)
     partition = lookup_binding_partition(world, g)
-    update_valid_age!(sv, world, WorldRange(partition.min_world, partition.max_world))
+    record_global_read!(sv, world, g, WorldRange(partition.min_world, partition.max_world))
     partition
 end
 
@@ -4168,7 +4176,7 @@ function abstract_eval_binding_partition!(interp::AbstractInterpreter, g::Global
     partition = lookup_binding_partition!(interp, b, sv)
     world = get_inference_world(interp)
     valid_worlds, leaf = walk_binding_partition(b, partition, world, false)
-    update_valid_age!(sv, world, valid_worlds)
+    record_global_read!(sv, world, b, valid_worlds)
     return leaf.partition
 end
 
@@ -4314,7 +4322,7 @@ function abstract_eval_globalref(interp::AbstractInterpreter, g::GlobalRef, saw_
     # The optimizer would have to narrow to that anyways in order to be valid to optimize this load to a single pointer.
     world = get_inference_world(interp::I)
     valid_worlds, leaf = binding_access_range(g, binding_world_hints(world, sv), false)
-    update_valid_age!(sv, world, valid_worlds)
+    record_global_read!(sv, world, g, valid_worlds)
     return abstract_eval_partition_load(interp, leaf)
 end
 
@@ -4324,7 +4332,7 @@ function global_assignment_rt_exct(interp::AbstractInterpreter, sv::AbsIntState,
     end
     world = get_inference_world(interp)
     valid_worlds, leaf = binding_access_range(g, binding_world_hints(world, sv), true)
-    update_valid_age!(sv, world, valid_worlds)
+    record_global_read!(sv, world, g, valid_worlds)
     return global_assignment_binding_rt_exct(interp, leaf.partition, newty)
 end
 

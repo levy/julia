@@ -676,19 +676,21 @@ end
         end
         other_mi = Compiler.specialize_method(only(Base._methods_by_ftype(
             Tuple{typeof(identity),Int}, -1, world)))
-        old_trace = Compiler.ReadTrace(Core.svec(mi), Core.svec(), Core.svec())
+        old_trace = Compiler.ReadTrace(Core.svec(mi), Core.svec(), Core.svec(), Core.svec())
         body_read = Compiler.GeneratedRead(other_mi, Compiler.READ_BODY, nothing)
-        new_trace = Compiler.ReadTrace(Core.svec(mi, other_mi), Core.svec(other_mi), Core.svec(body_read))
+        binding = convert(Core.Binding, GlobalRef(Main, :read_trace_global))
+        new_trace = Compiler.ReadTrace(Core.svec(mi, other_mi), Core.svec(other_mi), Core.svec(body_read), Core.svec(binding))
         target = make_code(:other_result, old_trace)
         Compiler.add_read_trace!(target, make_code(new_trace))
         trace = get_trace(target)
         @test collect(trace.copies) == Any[mi, other_mi]
         @test collect(trace.values) == Any[other_mi]
         @test collect(trace.generated) == Any[body_read]
+        @test collect(trace.globals) == Any[binding]
         @test target.analysis_results.next.result === :other_result
 
         same = make_code(old_trace)
-        Compiler.add_read_trace!(same, make_code(Compiler.ReadTrace(Core.svec(mi), Core.svec(), Core.svec())))
+        Compiler.add_read_trace!(same, make_code(Compiler.ReadTrace(Core.svec(mi), Core.svec(), Core.svec(), Core.svec())))
         @test get_trace(same) === old_trace
 
         unknown = make_code(old_trace, :other_result)
@@ -729,7 +731,7 @@ atomic_trace_caller(box::AtomicTraceBox, y::Int) = @atomic box.x atomic_trace_op
     @test instance(atomic_trace_level_2) in copies
     @test !(instance(atomic_trace_level_3) in copies)
 
-    old = Base.Compiler.ReadTrace(Core.svec(instance(atomic_trace_op)), Core.svec(), Core.svec())
+    old = Base.Compiler.ReadTrace(Core.svec(instance(atomic_trace_op)), Core.svec(), Core.svec(), Core.svec())
     make_code(chain) = Core.CodeInstance(instance(atomic_trace_op), nothing, Any, Any, nothing, nothing,
         zero(Int32), typemin(UInt), typemax(UInt), zero(UInt32), chain, nothing, Core.svec())
     target = make_code(Base.Compiler.AnalysisResults(old, Base.Compiler.NULL_ANALYSIS_RESULTS))
@@ -739,6 +741,139 @@ atomic_trace_caller(box::AtomicTraceBox, y::Int) = @atomic box.x atomic_trace_op
     no_trace = make_code(Base.Compiler.NULL_ANALYSIS_RESULTS)
     Base.Compiler.add_copy_reads!(no_trace, Any[instance(atomic_trace_level_1)])
     @test Base.Compiler.traverse_analysis_results(Base.Compiler.get_read_trace, no_trace) === nothing
+end
+
+# The edges and the trace of a code instance together name each thing that the compiler used and that
+# a later definition can change. The worlds show it: each such read makes the range of the valid
+# worlds smaller, so the first world of the code is not later than that of the things that the
+# entries name. A read with no entry gives a code instance whose first world no entry explains.
+module RecordOfReads
+    using Base.Compiler: WorldRange, WorldWithRange, binding_access_range, findall, findsup, InternalMethodTable,
+        ReadTrace, get_read_trace, traverse_analysis_results
+
+    first_world(worlds::WorldRange) = first(worlds)
+    function first_world(binding::Core.Binding, now::UInt)
+        hints = WorldWithRange(now, WorldRange(UInt(1), now))
+        read, _ = binding_access_range(binding, hints, false)
+        write, _ = binding_access_range(binding, hints, true)
+        return max(first_world(read), first_world(write))
+    end
+    first_world(method::Method, now::UInt) = method.primary_world
+    first_world(mi::Core.MethodInstance, now::UInt) = mi.def isa Method ? first_world(mi.def, now) : UInt(1)
+    first_world(ci::Core.CodeInstance, now::UInt) = max(ci.min_world, first_world(Base.get_ci_mi(ci), now))
+    first_world(@nospecialize(item), now::UInt) = UInt(1)
+
+    # The first world in which a call with the signature `sig` finds the methods of now.
+    function first_world_of_call(@nospecialize(sig), table::InternalMethodTable)
+        matches = findall(sig, table; limit = -1)
+        return matches === nothing ? UInt(1) : first_world(matches.valid_worlds)
+    end
+
+    # The first world that the entries of the record of `ci` explain. An entry that is only the code of a
+    # callee says that a call with the signature of the callee finds its method.
+    function explained_world(ci::Core.CodeInstance)
+        now = Base.get_world_counter()
+        table = InternalMethodTable(now)
+        found = first_world(Base.get_ci_mi(ci), now)
+        edges = ci.edges
+        i = 1
+        while i <= length(edges)
+            item = edges[i]
+            if item isa Int
+                found = max(found, first_world_of_call(edges[i + 1], table))
+                i += 2
+            elseif item isa Type
+                _, worlds = findsup(item, table)
+                found = max(found, first_world(worlds), first_world(edges[i + 1], now))
+                i += 2
+            else
+                found = max(found, first_world(item, now))
+                mi = item isa Core.CodeInstance ? Base.get_ci_mi(item) : item
+                if mi isa Core.MethodInstance && mi.def isa Method
+                    found = max(found, first_world_of_call(mi.specTypes, table))
+                end
+                i += 1
+            end
+        end
+        trace = traverse_analysis_results(get_read_trace, ci)::ReadTrace
+        for list in (trace.copies, trace.values, trace.globals), item in list
+            found = max(found, first_world(item, now))
+        end
+        for read in trace.generated
+            found = max(found, first_world(read.instance, now))
+        end
+        return found
+    end
+
+    function find_code(mi::Core.MethodInstance)
+        isdefined(mi, :cache) || return nothing
+        ci = mi.cache
+        while !(ci.owner === nothing && ci.max_world == typemax(UInt))
+            isdefined(ci, :next) || return nothing
+            ci = ci.next
+        end
+        return ci
+    end
+
+    globals_of(ci::Core.CodeInstance) =
+        Symbol[(b::Core.Binding).globalref.name for b in traverse_analysis_results(get_read_trace, ci).globals]
+end
+
+# Each case: the definitions of before, the caller, its argument types, and the last definition, which
+# the code of the caller reads. So the first world of the code is the world of the last definition.
+const record_of_reads_cases = [
+    ("a constant of a used module",
+        quote module Low; export LIMIT; end; using .Low end, :(f() = LIMIT), (), :(Core.eval(Low, :(const LIMIT = 5)))),
+    ("a constant that the module imports by name",
+        quote module Low; end; import .Low: LIMIT end, :(f(x) = x + LIMIT), (Int,), :(Core.eval(Low, :(const LIMIT = 5)))),
+    ("a constant that the module imports with another name",
+        quote module Low; end; import .Low: LIMIT as NAMED end, :(f() = NAMED), (), :(Core.eval(Low, :(const LIMIT = 5)))),
+    ("a constant through its module", :(module Low end), :(f() = Low.LIMIT), (), :(Core.eval(Low, :(const LIMIT = 5)))),
+    ("a constant of the module itself", nothing, :(f(x) = x + LIMIT), (Int,), :(const LIMIT = 5)),
+    ("a constant that is no value of the code", nothing, :(f(x) = LIMIT > 3 ? x : nothing), (Int,), :(const LIMIT = 5)),
+    ("a typed global", nothing, :(f() = state), (), :(global state::Int = 5)),
+    ("a store into a typed global", nothing, :(f(x) = (setglobal!(@__MODULE__, :state, x); nothing)), (Int,), :(global state::Int)),
+    ("the type of a global", nothing, :(f() = Core.get_binding_type(@__MODULE__, :state)), (), :(global state::Int)),
+    ("whether a name has a value", nothing, :(f() = isdefined(@__MODULE__, :LIMIT)), (), :(const LIMIT = 5)),
+    ("whether a name has a value, with no import",
+        nothing, :(f() = isdefinedglobal(@__MODULE__, :LIMIT, false)), (), :(const LIMIT = 5)),
+    ("a constant in a copied body", :(@inline g(x) = x + LIMIT), :(f(x) = g(x) * 2), (Int,), :(const LIMIT = 5)),
+    ("a constant in a body that the compiler runs", :(@noinline g(x) = x + LIMIT), :(f() = g(1)), (), :(const LIMIT = 5)),
+    ("a constant in the body of a callee", :(@noinline g(x) = x + LIMIT), :(f(x) = g(x) * 2), (Int,), :(const LIMIT = 5)),
+    ("a function that a call finds", :(function g end), :(f(x) = g(x)), (Int,), :(@noinline g(x::Int) = x)),
+    ("several methods that a call can find",
+        :(@noinline g(x::Int) = x), :(f(x) = g(x[])), (Base.RefValue{Any},), :(@noinline g(x::String) = x)),
+    ("whether a method exists", :(function g end), :(f(x) = hasmethod(g, Tuple{Int})), (Int,), :(g(x::Int) = x)),
+    ("a method that an invoke names", :(g(x) = x), :(f(x) = invoke(g, Tuple{Integer}, x)), (Int,), :(@noinline g(x::Integer) = x)),
+    ("the type that a constructor makes", nothing, :(f(x) = Made(x)), (Int,), :(struct Made; x::Int; end)),
+    ("a generated function", nothing, :(f(x) = g(x)), (Int,), :(@generated g(x) = :(x + 1))),
+]
+
+@testset "the record of a code names what it used: $name" for (name, before, caller, types, last) in record_of_reads_cases
+    mod = Module(:RecordOfReadsCase)
+    before === nothing || Core.eval(mod, before isa Expr && before.head === :block ? Expr(:toplevel, before.args...) : before)
+    Core.eval(mod, caller)
+    old = Base.get_world_counter()
+    Core.eval(mod, last)
+    f = Base.invokelatest(getglobal, mod, :f)
+    @test Base.invokelatest(precompile, f, types)
+    ci = RecordOfReads.find_code(Base.invokelatest(Base.method_instance, f, types))
+    @test ci !== nothing
+    @test ci.min_world > old   # the read makes the range of the worlds smaller
+    @test ci.min_world <= RecordOfReads.explained_world(ci)
+end
+
+@testset "the trace names no binding that the edges name, and no constant of Core" begin
+    mod = Module(:RecordOfReadsCase)
+    Core.eval(mod, :(const LIMIT = 5))
+    Core.eval(mod, :(f(x::Int) = Core.Intrinsics.add_int(x, LIMIT)))
+    f = Base.invokelatest(getglobal, mod, :f)
+    @test Base.invokelatest(precompile, f, (Int,))
+    ci = RecordOfReads.find_code(Base.invokelatest(Base.method_instance, f, (Int,)))
+    names = RecordOfReads.globals_of(ci)
+    in_edges = count(i -> ci.edges[i] isa Core.Binding && ci.edges[i].globalref.name === :LIMIT, 1:length(ci.edges))
+    @test count(==(:LIMIT), names) + in_edges == 1
+    @test !(:add_int in names)
 end
 
 # The trace of a code instance holds what each run of a generator gave to its inference: the body

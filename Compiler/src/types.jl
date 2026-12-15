@@ -251,13 +251,29 @@ struct GeneratedRead
     value::Any
 end
 
-const ReadEntry = Union{CalleeRead,GeneratedRead}
+"""
+    GlobalRead
+
+An entry of the internal edge stream of an inference: the inference read the global `binding`, or
+the type that a store into it must have. The entry names the binding that the code names, and the
+read can follow an import to another one. Each read that makes the range of the valid worlds
+smaller for a global adds an entry (`record_global_read!`).
+[`materialize_inference_edges`](@ref) leaves each entry out of the edges: Julia finds a global that
+the source of a method names through a scan of that source. [`compute_read_trace`](@ref) collects
+the entries.
+"""
+struct GlobalRead
+    binding::Core.Binding
+end
+
+const ReadEntry = Union{CalleeRead,GeneratedRead,GlobalRead}
 
 """
     ReadTrace
 
-The callees of a code instance from which the compiler took more than the summary: the result
-type, the exception type, the constant result, the effects and the escape facts. `copies` holds
+What the compiler took for a code instance and the edges of the code instance do not say. Most of
+it comes from callees, when the compiler took more than the summary: the result type, the exception
+type, the constant result, the effects and the escape facts. `copies` holds
 each callee whose body the code holds: an inlined copy, or a result of an inference or an
 interpretation of the body with constant arguments. `values` holds each callee that ran at
 compile time, so that the code holds a value of its run. The trace also has the reads of each
@@ -267,6 +283,11 @@ work that has no code instance of its own and that the code holds through a loca
 inference took: the body of each frame of a method with a generator, and the method for the limit
 of a recursion that a caller read from the body of a callee.
 
+`globals` holds the binding of each [`GlobalRead`](@ref). It leaves out a binding that the edges of
+the code instance name, and a constant of `Core` that no program can change (`world1_const`). The
+trace and the edges together name each thing that the compiler used for the code and that a later
+definition can change.
+
 A code instance that the compiler publishes stores its trace as an analysis result. A code
 instance with no trace was not made by inference, or read a callee that the compiler can not
 name.
@@ -275,9 +296,10 @@ struct ReadTrace
     copies::SimpleVector
     values::SimpleVector
     generated::SimpleVector
+    globals::SimpleVector
 end
 
-const NO_READS = ReadTrace(Core.svec(), Core.svec(), Core.svec())
+const NO_READS = ReadTrace(Core.svec(), Core.svec(), Core.svec(), Core.svec())
 
 const InferenceCacheEntry = Union{InferenceResult,LocalInferenceResult}
 function InferenceResult(mi::MethodInstance, 𝕃::AbstractLattice=fallback_lattice)

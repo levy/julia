@@ -251,6 +251,19 @@ function push_generated_read!(edges::Vector{Any}, instance::MethodInstance, kind
 end
 
 """
+    push_global_read!(edges::Vector{Any}, binding::Core.Binding)
+
+Add a [`GlobalRead`](@ref) to the internal edge stream `edges`, when the stream has no equal entry.
+"""
+function push_global_read!(edges::Vector{Any}, binding::Core.Binding)
+    for edge in edges
+        edge isa GlobalRead && edge.binding === binding && return nothing
+    end
+    push!(edges, GlobalRead(binding))
+    return nothing
+end
+
+"""
     add_callee_read!(edges::Vector{Any}, result::InferredCallResult, paired_edge)
 
 Add a [`CalleeRead`](@ref) to `edges` when the caller takes more than the summary of the callee
@@ -282,13 +295,14 @@ function add_callee_read!(edges::Vector{Any}, ::InferredCallResult, @nospecializ
 end
 
 """
-    compute_read_trace(source::Union{Vector{Any},SimpleVector}) -> Union{Nothing,ReadTrace}
+    compute_read_trace(source::Union{Vector{Any},SimpleVector}, edges::SimpleVector) -> Union{Nothing,ReadTrace}
 
-Collect the [`CalleeRead`](@ref) and [`GeneratedRead`](@ref) entries of the internal edge stream
-`source`, and of each local proof that it holds, into a [`ReadTrace`](@ref). Return `nothing`
-when an entry names no callee.
+Collect the [`CalleeRead`](@ref), [`GeneratedRead`](@ref) and [`GlobalRead`](@ref) entries of the
+internal edge stream `source`, and of each local proof that it holds, into a [`ReadTrace`](@ref).
+`edges` are the edges of the code instance that gets the trace. Return `nothing` when an entry names
+no callee.
 """
-function compute_read_trace(source::Union{Vector{Any},SimpleVector})
+function compute_read_trace(source::Union{Vector{Any},SimpleVector}, edges::SimpleVector)
     has_entry = false
     for edge in source
         if edge isa Union{ReadEntry,LocalInferenceProof}
@@ -300,20 +314,35 @@ function compute_read_trace(source::Union{Vector{Any},SimpleVector})
     copies = Any[]
     values = Any[]
     generated = Any[]
-    complete = collect_callee_reads!(copies, values, generated, IdSet{MethodInstance}(),
-        IdSet{MethodInstance}(), IdSet{LocalInferenceProof}(), source)
+    globals = Any[]
+    # a binding of the edges, or a constant that no program can change, gets no entry
+    seen_globals = IdSet{Core.Binding}()
+    for edge in edges
+        edge isa Core.Binding && push!(seen_globals, edge)
+    end
+    complete = collect_reads!(copies, values, generated, globals, IdSet{MethodInstance}(),
+        IdSet{MethodInstance}(), seen_globals, IdSet{LocalInferenceProof}(), source)
     complete || return nothing
-    isempty(copies) && isempty(values) && isempty(generated) && return NO_READS
-    return ReadTrace(Core.svec(copies...), Core.svec(values...), Core.svec(generated...))
+    isempty(copies) && isempty(values) && isempty(generated) && isempty(globals) && return NO_READS
+    return ReadTrace(Core.svec(copies...), Core.svec(values...), Core.svec(generated...),
+        Core.svec(globals...))
 end
 
-function collect_callee_reads!(copies::Vector{Any}, values::Vector{Any}, generated::Vector{Any},
-                               seen_copies::IdSet{MethodInstance},
-                               seen_values::IdSet{MethodInstance},
-                               seen_proofs::IdSet{LocalInferenceProof},
-                               source::Union{Vector{Any},SimpleVector})
+function collect_reads!(copies::Vector{Any}, values::Vector{Any}, generated::Vector{Any},
+                        globals::Vector{Any},
+                        seen_copies::IdSet{MethodInstance},
+                        seen_values::IdSet{MethodInstance},
+                        seen_globals::IdSet{Core.Binding},
+                        seen_proofs::IdSet{LocalInferenceProof},
+                        source::Union{Vector{Any},SimpleVector})
     for edge in source
-        if edge isa GeneratedRead
+        if edge isa GlobalRead
+            binding = edge.binding
+            if !(binding in seen_globals)
+                push!(seen_globals, binding)
+                world1_const(binding.globalref) || push!(globals, binding)
+            end
+        elseif edge isa GeneratedRead
             any(@nospecialize(known) -> known === edge, generated) || push!(generated, edge)
         elseif edge isa CalleeRead
             callee = edge.callee
@@ -330,8 +359,8 @@ function collect_callee_reads!(copies::Vector{Any}, values::Vector{Any}, generat
         elseif edge isa LocalInferenceProof
             edge in seen_proofs && continue
             push!(seen_proofs, edge)
-            collect_callee_reads!(copies, values, generated, seen_copies, seen_values,
-                seen_proofs, edge.edges) || return false
+            collect_reads!(copies, values, generated, globals, seen_copies, seen_values,
+                seen_globals, seen_proofs, edge.edges) || return false
         end
     end
     return true
@@ -359,9 +388,12 @@ function add_read_trace!(target::CodeInstance, source::CodeInstance)
         copies = add_new_reads(old.copies, new.copies)
         values = add_new_reads(old.values, new.values)
         generated = add_new_reads(old.generated, new.generated)
+        # a binding that the edges of `source` name is in no trace, and `target` can lack it
+        globals = add_new_reads(old.globals, new.globals)
+        globals = add_new_reads(globals, list_lacking_bindings(source.edges, target.edges))
         copies === old.copies && values === old.values && generated === old.generated &&
-            return nothing
-        trace = ReadTrace(copies, values, generated)
+            globals === old.globals && return nothing
+        trace = ReadTrace(copies, values, generated, globals)
     end
     target.analysis_results = replace_read_trace(target.analysis_results::AnalysisResults, trace)
     return nothing
@@ -382,8 +414,25 @@ function add_copy_reads!(target::CodeInstance, callees::Vector{Any})
     copies = add_new_reads(old.copies, Core.svec(callees...))
     copies === old.copies && return nothing
     target.analysis_results = replace_read_trace(target.analysis_results::AnalysisResults,
-        ReadTrace(copies, old.values, old.generated))
+        ReadTrace(copies, old.values, old.generated, old.globals))
     return nothing
+end
+
+# The bindings of the edges `source` that the edges `target` do not name.
+function list_lacking_bindings(source::SimpleVector, target::SimpleVector)
+    found = Any[]
+    for edge in source
+        edge isa Core.Binding || continue
+        has_binding = false
+        for known in target
+            if known === edge
+                has_binding = true
+                break
+            end
+        end
+        has_binding || push!(found, edge)
+    end
+    return Core.svec(found...)
 end
 
 function add_new_reads(old::SimpleVector, new::SimpleVector)

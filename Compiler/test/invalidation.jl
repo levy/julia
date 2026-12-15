@@ -576,3 +576,27 @@ let interp = InvalidationTester()
     @test ci.max_world != typemax(UInt)
     @test ci.max_world <= world
 end
+
+# A recursive call with a widened signature uses the facts of a member of the cycle that its own
+# signature does not name. The caller must be invalidated when a dependency of that member changes.
+module WidenedCycleMemberInvalidation
+    @noinline leaf() = 1
+    @noinline start(x, n) = check(x, nothing, n)
+    @noinline check(x, @nospecialize(v), n) = n <= 0 ? leaf() : pass(x, v, n)
+    @noinline pass(x, @nospecialize(v), n) = step(x, v, n)
+    @noinline step(x, v::Union{Nothing,Vector{Int}}, n) = check((x,), v, n - 1)
+end
+let interp = InvalidationTester()
+    M = WidenedCycleMemberInvalidation
+    @test Base.infer_return_type(M.start, (Int,Int); interp) === Int
+    cis = Core.CodeInstance[]
+    for f in (M.start, M.check, M.pass, M.step), mi in Base.specializations(only(methods(f)))
+        (mi === nothing || !isdefined(mi, :cache)) && continue
+        mi.cache.owner === InvalidationTesterToken() && push!(cis, mi.cache)
+    end
+    @test length(cis) > 4
+    @test all(ci -> ci.max_world == typemax(UInt), cis)
+    @eval M leaf() = 2.5
+    @test count(ci -> ci.max_world == typemax(UInt), cis) == 0
+    @test Base.infer_return_type(M.start, (Int,Int); interp=InvalidationTester()) === Float64
+end

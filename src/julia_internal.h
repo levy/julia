@@ -1654,6 +1654,7 @@ extern JL_DLLEXPORT jl_genericmemory_t *jl_ext_backinterferences JL_GLOBALLY_ROO
 // a method in a world.
 extern _Atomic(jl_genericmemory_t*) jl_replaced_methods JL_GLOBALLY_ROOTED;
 JL_DLLEXPORT jl_method_t *jl_method_in_place(jl_method_t *m JL_PROPAGATES_ROOT, size_t world) JL_NOTSAFEPOINT;
+JL_DLLEXPORT void jl_note_method_in_place(jl_method_t *replaced, jl_method_t *replacement) JL_CANSAFEPOINT;
 // GC configuration baked into generated code; must match between an image and the runtime that loads it.
 JL_DLLEXPORT const char *jl_gc_image_abi(void) JL_NOTSAFEPOINT;
 
