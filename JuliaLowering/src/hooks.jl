@@ -41,17 +41,21 @@ end
     if st isa Expr && st.head === :thunk
         return ccall(:jl_toplevel_eval, Any, (Any, Any), mod, st)
     end
+    # The loader of a file gives a form of the parser, or a `toplevel` expression
+    # with the line of the form. Another expression is a value that code made: what
+    # it defines has the place of the form that runs that code.
+    is_source = st isa SyntaxTree || (st isa Expr && st.head === :toplevel && !isempty(st.args) && st.args[1] isa LineNumberNode)
     if !(st isa SyntaxTree)
         st = expr_to_est(st)
     end
-    return _eval(mod, lower_init(st), true, false)
+    return _eval(mod, lower_init(st, is_source), true, false)
 end
 
 # TODO: JL tests expect @eval to run with JL as the active lowerer.  Once it is
 # the only lowerer, this can be replaced with `Core.eval`.
 function at_eval_hook(mod::Module, st::SyntaxTree)
     ccall(:jl_check_top_level_effect, Cvoid, (Any, Cstring), mod, "eval")
-    return __script_exit_eval(mod, st)
+    return _eval(mod, lower_init(st), true, false)
 end
 
 const _has_v1_13_hooks = isdefined(Core, :_lower)

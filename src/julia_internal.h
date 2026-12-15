@@ -1663,6 +1663,9 @@ JL_DLLEXPORT jl_genericmemory_t *jl_idtable_rehash(jl_genericmemory_t *a, size_t
 _Atomic(jl_value_t*) *jl_table_peek_bp(jl_genericmemory_t *a, jl_value_t *key) JL_NOTSAFEPOINT;
 
 JL_DLLEXPORT jl_method_t *jl_new_method_uninit(jl_module_t*) JL_CANSAFEPOINT;
+// The place of the top-level expression that is evaluated now (toplevel.c).
+extern jl_sym_t *jl_toplevel_expr_file;
+extern int jl_toplevel_expr_line;
 
 #define OLDEST_EDITION (((uint32_t)1 << 16) | ((uint32_t)13))
 #define BOOTSTRAP_EDITION (((uint32_t)1 << 16) | ((uint32_t)14))

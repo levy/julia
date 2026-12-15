@@ -90,11 +90,30 @@ end
 # how we end up putting this into Base.
 
 struct LoweringIterator
-    todo::Vector{Tuple{SyntaxTree, Bool, Int}}
+    # Each entry holds a form, or a `:toplevel` or the body of a module with the
+    # index of its next child. Then: whether the form or the children are forms of
+    # the source, and for the body of a module the place of its expression.
+    todo::Vector{Tuple{SyntaxTree, Bool, Int, Bool, LineNumberNode}}
+    # The place of the form of the source that is evaluated now. A form inside the
+    # expansion of a macro is no form of the source. The runtime gives this place
+    # to each method that the form defines (`toplevel_file` and `toplevel_line`
+    # of `Method`).
+    place::Base.RefValue{LineNumberNode}
 end
 
-function lower_init(ex::SyntaxTree)
-    LoweringIterator([(ex, false, 0)])
+const no_place = LineNumberNode(0, :var"")
+
+has_place(loc::LineNumberNode) = loc.line > 0 && loc.file isa Symbol && loc.file !== :var"" && loc.file !== :none
+
+function set_place!(iter::LoweringIterator, loc::LineNumberNode)
+    has_place(loc) || return
+    iter.place[] = loc
+    ccall(:jl_set_toplevel_place, Cvoid, (Any, Cint), loc.file::Symbol, loc.line)
+    return
+end
+
+function lower_init(ex::SyntaxTree, is_source::Bool=false)
+    LoweringIterator([(ex, false, 0, is_source, no_place)], Ref(no_place))
 end
 
 function lower_step(iter::LoweringIterator, mod::Module, world::UInt,
@@ -103,12 +122,15 @@ function lower_step(iter::LoweringIterator, mod::Module, world::UInt,
         return Core.svec(:done)
     end
 
-    top_ex, is_module_body, child_idx = pop!(iter.todo)
+    top_ex, is_module_body, child_idx, is_source, module_place = pop!(iter.todo)
     if child_idx > 0
         if child_idx <= numchildren(top_ex)
-            push!(iter.todo, (top_ex, is_module_body, child_idx + 1))
+            push!(iter.todo, (top_ex, is_module_body, child_idx + 1, is_source, module_place))
             ex = top_ex[child_idx]
         elseif is_module_body
+            # What the end of the module runs (`__init__`) has the place of the
+            # module expression.
+            set_place!(iter, module_place)
             return Core.svec(:end_module)
         else
             return lower_step(iter, mod, world, softscope)
@@ -118,13 +140,15 @@ function lower_step(iter::LoweringIterator, mod::Module, world::UInt,
     end
 
     k = head(ex)
+    is_source && k !== :toplevel && set_place!(iter, first_linenode(ex))
     if k !== :toplevel && k !== :module
         ex = rebase_layers(ex, mod)
         ex = expand_forms_1(ex, world, true)
         k = head(ex)
+        is_source = false
     end
     if k == :toplevel
-        push!(iter.todo, (ex, false, 1))
+        push!(iter.todo, (ex, false, 1, is_source, no_place))
         return lower_step(iter, mod, world, softscope)
     elseif k == :module
         (notbare, mname, body) = @stm ex begin
@@ -140,7 +164,14 @@ function lower_step(iter::LoweringIterator, mod::Module, world::UInt,
         newmod_name = Symbol(syntax_name(mname))
         coverage_visit_line(mod, ex)
         loc = first_linenode(ex)
-        push!(iter.todo, (body, true, 1))
+        # A macro can give back a module expression of the source as it is: `@doc`
+        # does for a module under a docstring. The lines of such a body are in the
+        # file of the form, at its first line or after it. The body of a module
+        # that a macro wrote has the lines of the macro, which are in another file
+        # or before the use.
+        place = iter.place[]
+        is_source |= has_place(place) && loc.file === place.file && loc.line >= place.line
+        push!(iter.todo, (body, true, 1, is_source, place))
         return Core.svec(:begin_module, newmod_name, notbare, loc)
     elseif k === :thunk && numchildren(ex) == 1
         return Core.svec(:thunk, Expr(:thunk, ex[1].value))
